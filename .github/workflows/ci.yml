@@ -25,7 +25,7 @@ jobs:
         run: cargo test --locked --test remote_process_e2e -- --test-threads=1
 
   web:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: web-ui
