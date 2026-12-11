@@ -134,10 +134,12 @@ test('真实子目录预览可以切换层级且不会清除已标记条目', as
 test('任务详情仅显示概览和运行记录，旧查询参数也不会加载目录分析', async ({ page }) => {
   let requested = false
   page.on('request', request => { if (request.url().includes('/analysis/tree')) requested = true })
+  await setupApiMocks(page, { tasks: [task], executions: [] })
   await page.goto('/tasks/t-done?tab=analysis')
   await expect(page.getByRole('button', { name: '编辑', exact: true })).toBeVisible()
-  await expect(page.locator('.n-tabs-tab')).toHaveCount(2)
-  await expect(page.locator('.n-tabs-tab').filter({ hasText: '数据分析' })).toHaveCount(0)
+  await expect(page.getByRole('tab', { name: '概览' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: '运行记录' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: '数据分析' })).toHaveCount(0)
   await expect(page.getByTestId('storage-explorer')).toHaveCount(0)
   expect(requested).toBe(false)
 })
