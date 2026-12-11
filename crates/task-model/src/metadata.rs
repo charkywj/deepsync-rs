@@ -61,7 +61,7 @@ fn digest<T>(family: u8, observation: &MetadataObservation<T>, value: impl FnOnc
         MetadataObservation::Failed { class, transience } => return format!("failed:{class:?}/{transience:?}"),
     };
     let mut hash = Hasher::new();
-    hash.update(b"terrasync metadata family v1\0");
+    hash.update(b"deepsync metadata family v1\0");
     hash.update(&[family]);
     value(&mut hash, observed);
     hash.finalize().to_hex().to_string()

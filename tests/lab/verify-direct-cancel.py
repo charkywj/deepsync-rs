@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """真实跨主机 QUIC Direct 取消：接收／原生校验中断、业务失败、资源释放及同目标重试。
 
-先构建 terrasync release 和 app 的 direct_cancel_real 测试二进制。所有远端数据均在
+先构建 deepsync release 和 app 的 direct_cancel_real 测试二进制。所有远端数据均在
 prepare-run/cleanup-run 管理的独立运行目录，原始日志和凭据不进入源码仓库。
 """
 import argparse
@@ -135,10 +135,10 @@ def json_line(worker, driver=None):
 
 def run_case(args, phase, retry, source, expected_hash, token, report):
     label = phase + ('-retry' if retry else '')
-    case = '/var/lib/terrasync-ci/' + args.run_id + '/direct-cancel/' + phase
+    case = '/var/lib/deepsync-ci/' + args.run_id + '/direct-cancel/' + phase
     remote = {'case': case, 'size': args.size, 'reset': not retry,
               'phase': 'control' if retry else phase, 'token': token,
-              'binary': '/var/lib/terrasync-ci/' + args.run_id + '/terrasync',
+              'binary': '/var/lib/deepsync-ci/' + args.run_id + '/deepsync',
               'data_address': args.receiver_address}
     with (args.work_dir / (label + '-ssh.log')).open('w') as log:
         worker = subprocess.Popen(ssh_args(args) + [shlex.join(['python3', '-c', WORKER, json.dumps(remote)])],
@@ -162,9 +162,9 @@ def run_case(args, phase, retry, source, expected_hash, token, report):
             else:
                 trigger = args.work_dir / (label + '.trigger')
                 trigger.unlink(missing_ok=True)
-                env.update(TERRASYNC_CANCEL_ADDRESS=ready['address'], TERRASYNC_CANCEL_CERT=str(cert),
-                    TERRASYNC_CANCEL_TOKEN_FILE=str(args.work_dir / 'token'),
-                    TERRASYNC_CANCEL_SOURCE=str(source), TERRASYNC_CANCEL_TRIGGER=str(trigger))
+                env.update(DEEPSYNC_CANCEL_ADDRESS=ready['address'], DEEPSYNC_CANCEL_CERT=str(cert),
+                    DEEPSYNC_CANCEL_TOKEN_FILE=str(args.work_dir / 'token'),
+                    DEEPSYNC_CANCEL_SOURCE=str(source), DEEPSYNC_CANCEL_TRIGGER=str(trigger))
                 with (args.work_dir / (label + '-sender.log')).open('w') as sender_log:
                     driver = subprocess.Popen([str(args.sender_test_binary), '--ignored', '--exact',
                         'close_real_quic_during_direct_transfer', '--nocapture'], env=env,
@@ -243,7 +243,7 @@ def main(args):
                            stdout=lifecycle, stderr=lifecycle, check=True, timeout=120)
             subprocess.run(['scp', '-i', str(args.ssh_key), '-o', 'IdentitiesOnly=yes',
                 str(args.binary), args.ssh_user + '@' + args.receiver_management +
-                ':/var/lib/terrasync-ci/' + args.run_id + '/terrasync'],
+                ':/var/lib/deepsync-ci/' + args.run_id + '/deepsync'],
                 stdout=lifecycle, stderr=lifecycle, check=True, timeout=120)
             expected = digest(source)
             for phase in ('receive', 'verify'):

@@ -10,9 +10,9 @@ runner="$1"
 uid="$(id -u "$runner")"
 [[ "$uid" == 1000 ]] || { echo 'The HDFS tunnel requires runner UID 1000' >&2; exit 2; }
 source_dir="$(cd -P -- "$(dirname -- "$0")" && pwd)"
-mount_unit="$(systemd-escape --path --suffix=mount /run/terrasync-hdfs-managed)"
+mount_unit="$(systemd-escape --path --suffix=mount /run/deepsync-hdfs-managed)"
 modules=(hdfs_lab.py hdfs_lab_clickhouse.py evidence-matrix.json)
-user_units=(terrasync-hdfs-attempt@.service terrasync-hdfs-reaper.service terrasync-hdfs-reaper.timer)
+user_units=(deepsync-hdfs-attempt@.service deepsync-hdfs-reaper.service deepsync-hdfs-reaper.timer)
 root_owned() {
   local path="$1" owner mode
   while :; do
@@ -39,29 +39,29 @@ manager() {
 loginctl enable-linger "$runner"
 systemctl start "user@$uid.service"
 # An update must not replace the worker while a managed attempt is active.
-active_units="$(manager list-units --all --state=active,activating,deactivating --no-legend 'terrasync-hdfs-attempt@*.service')"
+active_units="$(manager list-units --all --state=active,activating,deactivating --no-legend 'deepsync-hdfs-attempt@*.service')"
 [[ -z "$active_units" ]] || { echo 'A managed HDFS attempt is active' >&2; exit 1; }
 
 for path in /opt /etc/systemd/system /etc/systemd/user; do
   root_owned "$path" || { echo "Unsafe installation destination: $path" >&2; exit 2; }
 done
-if [[ -e /opt/terrasync-hdfs-managed || -L /opt/terrasync-hdfs-managed ]]; then
-  [[ -d /opt/terrasync-hdfs-managed ]] && root_owned /opt/terrasync-hdfs-managed || {
+if [[ -e /opt/deepsync-hdfs-managed || -L /opt/deepsync-hdfs-managed ]]; then
+  [[ -d /opt/deepsync-hdfs-managed ]] && root_owned /opt/deepsync-hdfs-managed || {
     echo 'Managed HDFS install directory must be owned by root' >&2; exit 2;
   }
 else
-  mkdir -m 0755 /opt/terrasync-hdfs-managed
+  mkdir -m 0755 /opt/deepsync-hdfs-managed
 fi
-install -m 0644 "${modules[@]/#/$source_dir/../}" /opt/terrasync-hdfs-managed/
-pin="$(mktemp /opt/terrasync-hdfs-managed/.pin.XXXXXX)"
+install -m 0644 "${modules[@]/#/$source_dir/../}" /opt/deepsync-hdfs-managed/
+pin="$(mktemp /opt/deepsync-hdfs-managed/.pin.XXXXXX)"
 trap 'rm -f -- "$pin"' EXIT
 printf '%s\n' "$2" > "$pin"
 chmod 0644 "$pin"
-mv -fT -- "$pin" /opt/terrasync-hdfs-managed/clickhouse.sha256
+mv -fT -- "$pin" /opt/deepsync-hdfs-managed/clickhouse.sha256
 trap - EXIT
 install -m 0644 "${user_units[@]/#/$source_dir/systemd/}" /etc/systemd/user/
 install -m 0644 "$source_dir/system/$mount_unit" /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now "$mount_unit"
 manager daemon-reload
-manager enable --now terrasync-hdfs-reaper.timer
+manager enable --now deepsync-hdfs-reaper.timer

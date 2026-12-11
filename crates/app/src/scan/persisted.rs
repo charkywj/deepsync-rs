@@ -265,7 +265,7 @@ fn request_key(
 
 fn checkpoint_interval() -> Duration {
     #[cfg(feature = "lab-fault-injection")]
-    if let Ok(value) = std::env::var("TERRASYNC_LAB_SCAN_CHECKPOINT_EVERY_MS")
+    if let Ok(value) = std::env::var("DEEPSYNC_LAB_SCAN_CHECKPOINT_EVERY_MS")
         && let Ok(value) = value.parse::<u64>()
     {
         return Duration::from_millis(value);
@@ -371,7 +371,7 @@ async fn flush_batch(
         database.write_resume_events(&events, state.event_time).await?;
         cancel.check()?;
         #[cfg(feature = "lab-fault-injection")]
-        if !events.is_empty() && std::env::var_os("TERRASYNC_LAB_SCAN_FAIL_AFTER_EVENTS").is_some() {
+        if !events.is_empty() && std::env::var_os("DEEPSYNC_LAB_SCAN_FAIL_AFTER_EVENTS").is_some() {
             return Err(AppError::ScanError(
                 "Lab failure after durable events, before base update".into(),
             ));

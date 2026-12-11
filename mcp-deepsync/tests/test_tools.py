@@ -8,27 +8,27 @@ import httpx
 import pytest
 import respx
 
-from mcp_terrasync.client import TerrasyncClient
-from mcp_terrasync.config import Settings
-from mcp_terrasync.server import create_server
+from mcp_deepsync.client import DeepsyncClient
+from mcp_deepsync.config import Settings
+from mcp_deepsync.server import create_server
 
 
 @pytest.fixture
 def settings() -> Settings:
-    return Settings(terrasync_api_url="http://testserver/api/v1")
+    return Settings(deepsync_api_url="http://testserver/api/v1")
 
 
 @pytest.fixture
-def client(settings: Settings) -> TerrasyncClient:
-    return TerrasyncClient(settings)
+def client(settings: Settings) -> DeepsyncClient:
+    return DeepsyncClient(settings)
 
 
 class TestEndpointTools:
     @respx.mock
     @pytest.mark.asyncio
-    async def test_endpoint_list(self, client: TerrasyncClient) -> None:
+    async def test_endpoint_list(self, client: DeepsyncClient) -> None:
         from mcp.server.fastmcp import FastMCP
-        from mcp_terrasync.tools import endpoints
+        from mcp_deepsync.tools import endpoints
 
         mcp = FastMCP("test")
         endpoints.register(mcp, client)
@@ -53,9 +53,9 @@ class TestEndpointTools:
 
     @respx.mock
     @pytest.mark.asyncio
-    async def test_endpoint_manage_create(self, client: TerrasyncClient) -> None:
+    async def test_endpoint_manage_create(self, client: DeepsyncClient) -> None:
         from mcp.server.fastmcp import FastMCP
-        from mcp_terrasync.tools import endpoints
+        from mcp_deepsync.tools import endpoints
 
         mcp = FastMCP("test")
         endpoints.register(mcp, client)
@@ -78,9 +78,9 @@ class TestEndpointTools:
 
     @respx.mock
     @pytest.mark.asyncio
-    async def test_endpoint_manage_delete(self, client: TerrasyncClient) -> None:
+    async def test_endpoint_manage_delete(self, client: DeepsyncClient) -> None:
         from mcp.server.fastmcp import FastMCP
-        from mcp_terrasync.tools import endpoints
+        from mcp_deepsync.tools import endpoints
 
         mcp = FastMCP("test")
         endpoints.register(mcp, client)
@@ -98,9 +98,9 @@ class TestEndpointTools:
 class TestTaskTools:
     @respx.mock
     @pytest.mark.asyncio
-    async def test_task_list(self, client: TerrasyncClient) -> None:
+    async def test_task_list(self, client: DeepsyncClient) -> None:
         from mcp.server.fastmcp import FastMCP
-        from mcp_terrasync.tools import tasks
+        from mcp_deepsync.tools import tasks
 
         mcp = FastMCP("test")
         tasks.register(mcp, client)
@@ -118,9 +118,9 @@ class TestTaskTools:
 
     @respx.mock
     @pytest.mark.asyncio
-    async def test_task_control_start(self, client: TerrasyncClient) -> None:
+    async def test_task_control_start(self, client: DeepsyncClient) -> None:
         from mcp.server.fastmcp import FastMCP
-        from mcp_terrasync.tools import tasks
+        from mcp_deepsync.tools import tasks
 
         mcp = FastMCP("test")
         tasks.register(mcp, client)
@@ -139,9 +139,9 @@ class TestTaskTools:
 class TestClientErrors:
     @respx.mock
     @pytest.mark.asyncio
-    async def test_api_404(self, client: TerrasyncClient) -> None:
+    async def test_api_404(self, client: DeepsyncClient) -> None:
         from mcp.server.fastmcp import FastMCP
-        from mcp_terrasync.tools import endpoints
+        from mcp_deepsync.tools import endpoints
 
         mcp = FastMCP("test")
         endpoints.register(mcp, client)
@@ -158,9 +158,9 @@ class TestClientErrors:
 
     @respx.mock
     @pytest.mark.asyncio
-    async def test_connection_error(self, client: TerrasyncClient) -> None:
+    async def test_connection_error(self, client: DeepsyncClient) -> None:
         from mcp.server.fastmcp import FastMCP
-        from mcp_terrasync.tools import endpoints
+        from mcp_deepsync.tools import endpoints
 
         mcp = FastMCP("test")
         endpoints.register(mcp, client)

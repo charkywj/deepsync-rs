@@ -12,7 +12,7 @@
 
 ## PR #135：吞吐基准
 
-来源：[PR #135](https://github.com/JayTsu-sh/terrasync-rs/pull/135)，合入提交 `8a91f7ca43b4bfd157efd719d4a51b84dd2f9331`。
+来源：[PR #135](https://github.com/JayTsu-sh/deepsync-rs/pull/135)，合入提交 `8a91f7ca43b4bfd157efd719d4a51b84dd2f9331`。
 
 | 场景 | 文件/秒 | 相对无 DB 吞吐下降 |
 | --- | ---: | ---: |
@@ -26,7 +26,7 @@
 
 ## PR #137：变化比例与整轮内存基准
 
-来源：[PR #137](https://github.com/JayTsu-sh/terrasync-rs/pull/137) 和 [f7e6f98 中保存的架构记录](https://github.com/JayTsu-sh/terrasync-rs/blob/f7e6f988b1ef13d2e649a2ecb06a28ab4bf25798/.claude/docs/architecture.md)。
+来源：[PR #137](https://github.com/JayTsu-sh/deepsync-rs/pull/137) 和 [f7e6f98 中保存的架构记录](https://github.com/JayTsu-sh/deepsync-rs/blob/f7e6f988b1ef13d2e649a2ecb06a28ab4bf25798/.claude/docs/architecture.md)。
 主体实现采用同一正式 release 二进制复验；无 DB 基线 **966.88 秒**，首尾无 DB 速度差约 **0.0021%**。
 
 | 场景 | 相对无 DB 耗时增加 | 整轮峰值 RSS |

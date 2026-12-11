@@ -11,14 +11,14 @@
 
 ## 方案
 
-Terrasync 负责会话协商和消息顺序，通过 data-mover 的 expert source/destination halves
+Deepsync 负责会话协商和消息顺序，通过 data-mover 的 expert source/destination halves
 执行实际存储操作；内容、元数据和恢复证据共同控制最终发布。
 
 ## 接口设计
 
 ### Seam
 
-Terrasync owns two deep entry-scoped interfaces:
+Deepsync owns two deep entry-scoped interfaces:
 
 - `serve_remote_source` revalidates one advertised `ObservedEntry`, negotiates the source-read
   ceiling, applies source-only QoS, streams the requested tail, and waits for the destination
@@ -54,7 +54,7 @@ earlier.
 
 ### Boundedness and chunk negotiation
 
-The source emits chunks no larger than its backend/inflight offer. Terrasync zero-copy slices an
+The source emits chunks no larger than its backend/inflight offer. Deepsync zero-copy slices an
 offered chunk when the destination negotiated a smaller limit. The destination limit is also
 capped at the QUIC credit window, so one frame can never exceed the sender's admissible credit.
 
@@ -82,12 +82,12 @@ The destination already reconstructed the exact `ObservedEntry` from its opaque 
 compile metadata semantics from those captured observations and an explicit target profile; it must
 not re-read the source or switch on a protocol pair.
 
-Terrasync compiles an immutable `MetadataPlan` before target I/O and passes it through
+Deepsync compiles an immutable `MetadataPlan` before target I/O and passes it through
 `RemoteExpertDestinationRequest`; the plan and metadata values do not travel on QUIC because the
 destination already owns the exact stored observation. Data-mover verifies content, applies the
 plan through the destination's stage-owned metadata seam, and only then publishes. Local mutates
 the open staged file; NFS, CIFS, HDFS, and S3 resolve their private staged path/key and delegate to
-their own metadata adapter. Terrasync never receives that private identity or calls a backend.
+their own metadata adapter. Deepsync never receives that private identity or calls a backend.
 
 Application is fail-fast. A required family failure produces the `Metadata/Destination` terminal,
 keeps `FinalDestination` unchanged, retains stage cleanup/recovery authority, and exposes the

@@ -40,11 +40,11 @@ class SingleProcessMatrixTest(unittest.TestCase):
                 })
         return {
             "schema_version": 1,
-            "repository": "JayTsu-sh/terrasync-rs",
+            "repository": "JayTsu-sh/deepsync-rs",
             "exact_commit": "a" * 40,
             "dependency_commits": {"data-mover-rs": "b" * 40},
             "run_id": "release-matrix-test",
-            "mode": "terrasync_single_process",
+            "mode": "deepsync_single_process",
             "cleanup": {"hdfs": "passed", "s3_dxn": "passed"},
             "cells": cells,
         }
@@ -145,10 +145,10 @@ class SingleProcessMatrixTest(unittest.TestCase):
         self.assertIn("run-single-process-matrix.sh", workflow)
         self.assertIn("run-single-process-matrix.sh", release)
         self.assertNotIn("continue-on-error", workflow)
-        self.assertNotIn("run_terrasync sync", runner)
-        self.assertNotIn("run_terrasync integrity-check", runner)
+        self.assertNotIn("run_deepsync sync", runner)
+        self.assertNotIn("run_deepsync integrity-check", runner)
         self.assertIn("single_process_matrix", runner)
-        self.assertNotIn("terrasync rm", runner)
+        self.assertNotIn("deepsync rm", runner)
         self.assertIn('if [[ "$source" == "local" ]]; then', runner)
         self.assertIn('mkdir -p "$source_root"', runner)
         self.assertIn('if [[ "$destination" == "local" ]]; then', runner)
@@ -174,10 +174,10 @@ class SingleProcessMatrixTest(unittest.TestCase):
     def test_hdfs_defaults_use_the_kerberos_ha_nameservice(self):
         common = (ROOT / "tests" / "lab" / "common.sh").read_text(encoding="utf-8")
         self.assertIn(
-            "hdfs://hdfs%2Fterrasync-runner%40HDFS.LOCAL@hdfs-ha/",
+            "hdfs://hdfs%2Fdeepsync-runner%40HDFS.LOCAL@hdfs-ha/",
             common,
         )
-        self.assertIn("hdfs/terrasync-runner@HDFS.LOCAL", common)
+        self.assertIn("hdfs/deepsync-runner@HDFS.LOCAL", common)
         self.assertNotIn("hdfs://root@10.131.9.30:9000/", common)
 
 

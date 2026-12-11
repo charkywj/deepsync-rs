@@ -110,7 +110,7 @@ pub(crate) async fn compile_copy_request(
         None
     };
     let mut definition = Hasher::new();
-    definition.update(b"terrasync/copy-selection/v1\0");
+    definition.update(b"deepsync/copy-selection/v1\0");
     definition.update(native_filter.selection_key());
     definition.update(&[u8::from(file_list.is_some())]);
     if let Some(list) = &file_list {

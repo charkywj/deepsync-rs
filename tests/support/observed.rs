@@ -45,7 +45,7 @@ pub fn observation(
     stable: Option<Vec<u8>>, tags: Option<Vec<(String, String)>>, version: Option<(Option<String>, bool, bool)>,
 ) -> ObservedEntry {
     let path = StoragePath::new(path.to_str().unwrap()).unwrap();
-    let backend = BackendIdentity::new(backend, "terrasync-fixture").unwrap();
+    let backend = BackendIdentity::new(backend, "deepsync-fixture").unwrap();
     let strength = if version.is_some() {
         IdentityStrength::VersionScoped
     } else if stable.is_some() {

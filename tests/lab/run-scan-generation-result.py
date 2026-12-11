@@ -95,7 +95,7 @@ def run_command(command, *, stdout=None, stderr=None, environment=None, transcri
 
 def run_suite(cli, driver, results):
     variables = {
-        "LAB_TERRASYNC_BIN": cli,
+        "LAB_DEEPSYNC_BIN": cli,
         "LAB_SCAN_CALLBACK_DRIVER": driver,
         "LAB_SCAN_RESULT_LOG_DIR": results / "scenarios",
     }
@@ -128,7 +128,7 @@ def build_and_run(results):
         environment.setdefault("CARGO_INCREMENTAL", "0")
         with (target / ".launcher.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            cli = build_binary(["build", "--bin", "terrasync"], "terrasync", "bin", results, binaries, environment)
+            cli = build_binary(["build", "--bin", "deepsync"], "deepsync", "bin", results, binaries, environment)
             driver = build_binary(["test", "--profile", "dev", "-p", "app", "--test", "scan_resume", "--no-run"],
                                   "scan_resume", "test", results, binaries, environment)
         with (results / "cli-version.txt").open("w") as log:
@@ -152,7 +152,7 @@ def main():
     parser.add_argument("--output-dir", type=Path, help="new results directory (default: a temporary directory)")
     args = parser.parse_args()
     if args.output_dir is None:
-        results = Path(tempfile.mkdtemp(prefix="terrasync-scan-generation-"))
+        results = Path(tempfile.mkdtemp(prefix="deepsync-scan-generation-"))
     else:
         results = args.output_dir.resolve()
         results.mkdir(mode=0o700, parents=True)

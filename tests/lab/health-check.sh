@@ -3,11 +3,11 @@ set -euo pipefail
 source "$(dirname "$0")/common.sh"
 
 for host in "$LAB_SOURCE_MGMT" "$LAB_DEST_MGMT" "$LAB_WORKER_MGMT"; do
-  ssh_lab "$host" "test -w /var/lib/terrasync-ci"
+  ssh_lab "$host" "test -w /var/lib/deepsync-ci"
 done
 
 for host in "$LAB_SOURCE_MGMT" "$LAB_DEST_MGMT"; do
-  versions="$(ssh_lab "$host" "sudo -n /usr/local/sbin/terrasync-lab-nfs-status")"
+  versions="$(ssh_lab "$host" "sudo -n /usr/local/sbin/deepsync-lab-nfs-status")"
   grep -q -- "+3" <<<"$versions"
   grep -q -- "+4.1" <<<"$versions"
 done
@@ -29,4 +29,4 @@ done
   exit 1
 }
 
-echo "terrasync lab is healthy"
+echo "deepsync lab is healthy"

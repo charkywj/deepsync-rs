@@ -2013,6 +2013,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "deepsync-rs"
+version = "0.1.0"
+dependencies = [
+ "assert_cmd",
+ "cli",
+ "console-subscriber",
+ "mimalloc",
+ "predicates",
+ "serial_test",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "der"
 version = "0.7.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6256,20 +6270,6 @@ name = "termtree"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f50febec83f5ee1df3015341d8bd429f2d1cc62bcba7ea2076759d315084683"
-
-[[package]]
-name = "terrasync-rs"
-version = "0.1.0"
-dependencies = [
- "assert_cmd",
- "cli",
- "console-subscriber",
- "mimalloc",
- "predicates",
- "serial_test",
- "tempfile",
- "tokio",
-]
 
 [[package]]
 name = "thiserror"

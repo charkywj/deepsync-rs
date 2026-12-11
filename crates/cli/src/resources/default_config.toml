@@ -36,7 +36,7 @@ concurrency = 8            # Concurrency level for delete operations (default: 8
 # [storage.source.hdfs.kerberos]
 # principal = "hdfs/user@REALM"
 # keytab = "/run/secrets/source.keytab"
-# cache = "FILE:/run/terrasync/source.ccache"
+# cache = "FILE:/run/deepsync/source.ccache"
 
 [database]
 # Database integration configuration
@@ -56,7 +56,7 @@ password = ""             # Password
 
 #[database.mariadb]
 # MariaDB specific configuration (Lustre fast_scan only)
-#dsn = "mysql://root:@127.0.0.1:3306/terrasync"
+#dsn = "mysql://root:@127.0.0.1:3306/deepsync"
 #pool_min = 2              # Min pool connections (default: 2)
 #pool_max = 10             # Max pool connections (default: 10)
 #connect_timeout = 5       # Connection timeout in seconds

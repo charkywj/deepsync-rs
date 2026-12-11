@@ -94,14 +94,14 @@ impl ClusterCatalogue {
             || Uuid::new_v4().simple().to_string(),
             |identity| {
                 let mut hash = blake3::Hasher::new();
-                hash.update(b"terrasync/persistent-table/v1\0");
+                hash.update(b"deepsync/persistent-table/v1\0");
                 hash.update(&(self.cluster.len() as u64).to_le_bytes());
                 hash.update(self.cluster.as_bytes());
                 hash.update(identity.as_bytes());
                 hash.finalize().to_hex().to_string()
             },
         );
-        let path = format!("/terrasync/catalogue/{}/{}/{{shard}}", self.database, table_id);
+        let path = format!("/deepsync/catalogue/{}/{}/{{shard}}", self.database, table_id);
         let version = engine.version()?;
         let version = if version.is_empty() {
             version

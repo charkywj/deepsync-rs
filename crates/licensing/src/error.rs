@@ -66,7 +66,7 @@ pub enum LicenseError {
     FeatureNotLicensed { feature: String },
 
     /// License 未激活
-    #[error("License not activated. Run 'terrasync activate --license <path>' first")]
+    #[error("License not activated. Run 'deepsync activate --license <path>' first")]
     NotActivated,
 
     /// IO 错误

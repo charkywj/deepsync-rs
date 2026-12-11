@@ -16,7 +16,7 @@ LAB = Path(__file__).resolve().parent / "lab"
 RUN_ID = "nightly-hdfs-test"
 HDFS_SCOPE = f"nightly-{hashlib.sha256(RUN_ID.encode()).hexdigest()}-e2e"
 HDFS_TARGET = {
-    "base_path": "/fixtures/terrasync-nightly",
+    "base_path": "/fixtures/deepsync-nightly",
     "authority": "hdfs-ha",
     "routing_fingerprint": "test-route",
 }
@@ -117,7 +117,7 @@ class HdfsLabTest(unittest.TestCase):
         self.manager = FakeManager(unit, self.lab_lock)
         self.addCleanup(self.manager.close)
         self.candidate = {
-            "terrasync_candidate": "a" * 40,
+            "deepsync_candidate": "a" * 40,
             "data_mover_candidate": "b" * 40,
         }
 
@@ -234,13 +234,13 @@ class HdfsLabTest(unittest.TestCase):
         gate = {
             "schema_version": 1,
             "run_id": RUN_ID,
-            "terrasync_candidate": record["terrasync_candidate"],
+            "deepsync_candidate": record["deepsync_candidate"],
             "data_mover_candidate": record["data_mover_candidate"],
             "gates": dict.fromkeys(matrix["required_gates"], "pass"),
             "remote_role_isolation": matrix["required_role_isolation"],
             "cleanup": {"hdfs": "passed"},
             "payload_sha256": hashlib.sha256(
-                f"terrasync-hdfs-{RUN_ID}\n".encode()
+                f"deepsync-hdfs-{RUN_ID}\n".encode()
             ).hexdigest(),
         }
         write_json(self.work / "gate-report.json", gate)
@@ -342,15 +342,15 @@ class HdfsLabTest(unittest.TestCase):
         self.assertEqual(read_json(self.diagnostics)["stage"], "staging")
 
     def test_run_rejects_receipt_from_another_checkout(self):
-        self.candidate["terrasync_candidate"] = "c" * 40
+        self.candidate["deepsync_candidate"] = "c" * 40
         with self.assertRaisesRegex(RuntimeError, "another checkout"):
             self.controller.run(RUN_ID, self.output)
         self.assertFalse(self.attempt.exists())
         self.assertEqual(self.manager.commands, [])
 
     def test_run_rejects_changed_binary_and_removes_staged_files(self):
-        (self.target / "release/terrasync").write_bytes(b"other compilation")
-        with self.assertRaisesRegex(RuntimeError, "staged terrasync"):
+        (self.target / "release/deepsync").write_bytes(b"other compilation")
+        with self.assertRaisesRegex(RuntimeError, "staged deepsync"):
             self.controller.run(RUN_ID, self.output)
         self.assertFalse(self.attempt.exists())
         self.assertEqual(self.manager.commands, [])
@@ -369,14 +369,14 @@ class HdfsLabTest(unittest.TestCase):
 
     def test_build_rejects_cargo_output_in_another_target_layout(self):
         artifact = self.cargo_artifact(
-            self.target / "x86_64-unknown-linux-gnu/release/terrasync"
+            self.target / "x86_64-unknown-linux-gnu/release/deepsync"
         )
         with (
             patch.object(self.controller.subprocess, "run", return_value=artifact),
             self.assertRaisesRegex(RuntimeError, "expected host executable"),
         ):
             self.cli("build")
-        self.assertTrue((self.target / "release/terrasync").exists())
+        self.assertTrue((self.target / "release/deepsync").exists())
         self.assertFalse(self.receipt.exists())
 
     def test_observer_does_not_reexport_a_certification_without_build_proof(self):
@@ -651,7 +651,7 @@ class HdfsLabTest(unittest.TestCase):
 
     def test_reaper_removes_unpublished_staging(self):
         self.work.mkdir(parents=True)
-        (self.work / "terrasync").write_bytes(b"staged only")
+        (self.work / "deepsync").write_bytes(b"staged only")
         self.assertEqual(self.cli("sweep"), 0)
         self.assertFalse(self.attempt.exists())
         self.assertFalse(self.manager.commands)
@@ -681,9 +681,9 @@ class HdfsLabTest(unittest.TestCase):
     def test_certification_requires_matching_gate_run(self):
         self.assert_rejects_evidence("gate-report.json", {"run_id": "other-run"})
 
-    def test_certification_requires_matching_terrasync_revision(self):
+    def test_certification_requires_matching_deepsync_revision(self):
         self.assert_rejects_evidence(
-            "gate-report.json", {"terrasync_candidate": "0" * 40}
+            "gate-report.json", {"deepsync_candidate": "0" * 40}
         )
 
     def test_certification_requires_matching_data_mover_revision(self):
@@ -732,7 +732,7 @@ fi
             keytab = root / "fixture.keytab"
             keytab.touch()
             log = root / "calls"
-            cli = root / "terrasync"
+            cli = root / "deepsync"
             cli.write_text(cli_script, encoding="utf-8")
             cli.chmod(0o700)
             matrix = root / "matrix"
@@ -781,9 +781,9 @@ fi
                     "LAB_CLICKHOUSE_USER": "fixture",
                     "LAB_CLICKHOUSE_PASSWORD": "test-password",
                     "LAB_PROBE_LOG": str(log),
-                    "TERRASYNC_BINARY": str(cli),
-                    "TERRASYNC_SINGLE_MATRIX_BINARY": str(matrix),
-                    "TERRASYNC_CANDIDATE": candidate,
+                    "DEEPSYNC_BINARY": str(cli),
+                    "DEEPSYNC_SINGLE_MATRIX_BINARY": str(matrix),
+                    "DEEPSYNC_CANDIDATE": candidate,
                     "DATA_MOVER_CANDIDATE": candidate,
                 },
                 capture_output=True,
@@ -830,7 +830,7 @@ esac
 if [ "$1" = --delete-hdfs-run ]; then
   echo delete >> "$LAB_PROBE_LOG"
 else
-  printf 'terrasync-hdfs-nightly-negative-timeout\\n' > "$6/payload.bin"
+  printf 'deepsync-hdfs-nightly-negative-timeout\\n' > "$6/payload.bin"
 fi
 """,
         )

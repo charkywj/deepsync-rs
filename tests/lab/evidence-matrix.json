@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "suite": "terrasync-hdfs-certification",
+  "suite": "deepsync-hdfs-certification",
   "script": "tests/lab/run-hdfs-e2e.sh",
   "dependency_identity": "Cargo.lock data-mover git source exact commit",
   "required_gates": [

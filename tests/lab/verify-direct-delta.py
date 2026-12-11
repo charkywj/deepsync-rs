@@ -36,7 +36,7 @@ def verify(args):
         os.utime(root / 'file', ns=(1670000000000000000, 1670000000000000000))
     with (source / 'file').open('r+b') as stream:
         stream.seek(args.size // 2)
-        stream.write(hashlib.shake_256(b'terrasync-direct-delta-fixture').digest(args.changed))
+        stream.write(hashlib.shake_256(b'deepsync-direct-delta-fixture').digest(args.changed))
     os.utime(source / 'file', ns=(1670000001000000000, 1670000001000000000))
     original = (target / 'file').stat()
     config = fixture / 'config.toml'

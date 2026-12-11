@@ -1,4 +1,4 @@
-# TerraSync 任务术语
+# DeepSync 任务术语
 
 ## 本地复制
 

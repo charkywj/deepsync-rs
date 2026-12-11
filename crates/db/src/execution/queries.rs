@@ -84,7 +84,7 @@ pub(crate) trait ScanExecute {
 pub(crate) fn job_query_prefix(database: &str, job: &str) -> String {
     let job = utils::sanitize_job_id(job);
     let identity = format!("{database}\0{job}");
-    format!("terrasync-scan-{}-", &blake3::hash(identity.as_bytes()).to_hex()[..16])
+    format!("deepsync-scan-{}-", &blake3::hash(identity.as_bytes()).to_hex()[..16])
 }
 
 impl ScanExecute for Query {

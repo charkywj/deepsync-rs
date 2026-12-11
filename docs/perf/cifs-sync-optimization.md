@@ -1,7 +1,7 @@
 # CIFS/SMB sync 性能优化计划
 
 > 来源：分析 `target/release/logs/20260511_145649/app.log`（CIFS→CIFS sync）后形成的优化方案。
-> 适用范围：terrasync-rs + data-mover-rs + smb-rs 三层。
+> 适用范围：deepsync-rs + data-mover-rs + smb-rs 三层。
 > 持久化日期：2026-05-11。
 
 ## Context
@@ -51,7 +51,7 @@
 - 当前 17 次握手对 CIFS server 来说**完全不构成压力**（SMB 协议设计支持上千客户端同时连接）；性能问题是 **`STORAGE_PAIR_MOUNT_CONCURRENCY=2`** 把 16 个本可并行的握手切成 8 批，每批 ~70 ms × 8 批 ≈ 6 秒（与日志吻合）。
 - `STORAGE_PAIR_MOUNT_CONCURRENCY` 注释明确说"防止 portmapper 过载"—— 这是 NFS 特有问题（`nfs.rs:510-555`：Windows 上 nfs-rs 绑特权端口失败后 TIME_WAIT，需限速避免端口耗尽）。**SMB 不存在 portmapper / 特权端口约束**，限流纯属误伤。
 
-**改造方案**（仅 terrasync-rs 上层改动，不动 data-mover-rs 与 smb-rs）：
+**改造方案**（仅 deepsync-rs 上层改动，不动 data-mover-rs 与 smb-rs）：
 
 1. **按 storage 类型选择 mount semaphore 容量**（`crates/app/src/orchestrator.rs:360` 附近）：
    ```rust
@@ -160,7 +160,7 @@ if active_tasks != copy_concurrency { warn!(...); }
    - `read_file` / `read_data` / `write_file` / `write_data` / `set_entry_metadata` / `mkdir_or_open` 入口先查 `handle_cache`；命中且 lease 仍有效 → 用 cached FileId 跳过 Create RT。
    - 命中率分析：单 worker 处理一批文件时，对父目录 / 同前缀文件的重复 open 仍有显著命中（增量 sync 场景最受益）。
 
-3. **terrasync-rs：scan→sync 阶段衔接**
+3. **deepsync-rs：scan→sync 阶段衔接**
    - dir_walker 扫到的每个目录在 cifs.rs `walk_scheduler` 里 enumerate 完后，**不要立刻 close**，把 directory handle 通过 lease 留下；后续 sender_worker 对子项写入时直接复用父目录上下文。
    - 仅在 sync 完整结束、`SyncOrchestrator::run` 退出 cleanup 时统一调用 `Client::flush_all_leases()` 释放。
 
@@ -279,7 +279,7 @@ let effective_block_size = block_size.unwrap_or(DEFAULT_BLOCK_SIZE).min(DEFAULT_
 
 ## 复用已有抽象（避免重复造轮子）
 
-- **terrasync-rs 已有 `Semaphore` + 重试**：`create_storage_pair_with_retry` 框架直接复用，仅需按 storage 类型调整 semaphore 容量。
+- **deepsync-rs 已有 `Semaphore` + 重试**：`create_storage_pair_with_retry` 框架直接复用，仅需按 storage 类型调整 semaphore 容量。
 - **`DashMap` / `DashSet` / `OnceCell` / `moka::Cache`** 已是 data-mover-rs workspace 依赖（cifs.rs 已用 `OnceCell` 缓存 `dir_info_class` / `file_id_class`，nfs.rs 已用 `moka::Cache` 缓存 fh），per-storage dir cache 与 handle lease cache 直接套用。
 - **smb-rs 内部多 share 复用能力**：`Client::share_connects` map + `_with_tree` 已连接检查（`smb_client.rs:295-302`）—— 仅供单 worker 内 src+dest 同 host 时使用，**不跨 worker 共享 Client**。
 
@@ -294,7 +294,7 @@ let effective_block_size = block_size.unwrap_or(DEFAULT_BLOCK_SIZE).min(DEFAULT_
 复跑命令（改造前先存 baseline log，改造后比较）：
 
 ```powershell
-.\target\release\terrasync.exe sync `
+.\target\release\deepsync.exe sync `
   smb://jay:xuanyuan=1@10.131.7.203/jay_cifs1 `
   smb://jay:xuanyuan=1@10.131.7.203/jay_cifs2 `
   -c .\examples\config.toml -l trace
@@ -315,7 +315,7 @@ let effective_block_size = block_size.unwrap_or(DEFAULT_BLOCK_SIZE).min(DEFAULT_
 
 **单元 / 集成测试**：
 - data-mover-rs：新增 `tests/test_cifs_dir_cache.rs`，验证 per-storage `dir_exists_cache` 命中行为；如 handle lease 落地，加 `tests/test_cifs_lease.rs` 覆盖 OplockBreak 失效路径。
-- terrasync-rs `crates/app/tests/`：mount semaphore 容量按 storage 类型选择的逻辑加 unit test（covers nfs/smb/混合三种组合的取值）。
+- deepsync-rs `crates/app/tests/`：mount semaphore 容量按 storage 类型选择的逻辑加 unit test（covers nfs/smb/混合三种组合的取值）。
 
 **性能基准**：
 - 用 `cargo run --release --example cifs_copy` + 1k 小文件目录树跑前后对比，记录到 `docs/perf/` 下。
@@ -324,14 +324,14 @@ let effective_block_size = block_size.unwrap_or(DEFAULT_BLOCK_SIZE).min(DEFAULT_
 
 ## 实施建议顺序
 
-1. **P0 取消 CIFS mount 限流 + P1 stats_reporter**：纯 terrasync-rs 单 PR（仅 `orchestrator.rs` 一个文件），**不动 data-mover-rs / smb-rs**，不引入任何共享锁，改完即拿到 ~70% 收益（消除冷启动 6 秒串行握手）。
+1. **P0 取消 CIFS mount 限流 + P1 stats_reporter**：纯 deepsync-rs 单 PR（仅 `orchestrator.rs` 一个文件），**不动 data-mover-rs / smb-rs**，不引入任何共享锁，改完即拿到 ~70% 收益（消除冷启动 6 秒串行握手）。
 2. **P1 mkdir cache**（data-mover-rs `cifs.rs::CifsStorage` 加 `dir_exists_cache: Arc<DashSet<String>>`；注意此 cache 是 **per-storage** 即 per-worker，与 P0 设计原则一致，不引入跨 worker 共享，独立 PR）。
 3. **P2 block_size 自适应 + IO pipeline**（data-mover-rs，可能需 smb-rs 暴露 `negotiated_max_read_size` getter）。
 4. **P2 multi-channel**（smb-rs `ConnectionConfig` 暴露开关 + data-mover-rs URL 参数透传）。
 5. **P1 SMB Handle Lease 端到端**（smb-rs Create/Close API 接 lease + per-Client lease_table + OplockBreak 处理；data-mover-rs `CifsStorage::handle_cache` 接入。lease_table 同样是 **per-Client 即 per-worker**，与 nfs.rs GLOBAL_CACHE 跨 worker 共享略有差异 —— 我们刻意不跨 worker 共享以避免锁竞争）。
 6. **P2 metadata compound**（依赖 smb-rs compound API，最后做）。
 
-> 第 1 步占整体收益的大头且**改动面最小**（纯 terrasync-rs `orchestrator.rs` 单文件），建议先做并用上面那条 sync 命令复测后再推进 2–6。
+> 第 1 步占整体收益的大头且**改动面最小**（纯 deepsync-rs `orchestrator.rs` 单文件），建议先做并用上面那条 sync 命令复测后再推进 2–6。
 >
 > **核心设计原则贯穿全文：保留 per-worker 独立 Client，所有 cache / lease / dir-exists 状态都是 per-storage 持有，杜绝跨 worker 共享带来的锁开销。**
 

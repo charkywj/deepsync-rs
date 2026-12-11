@@ -1,10 +1,10 @@
-"""MCP server entry point for rust-terrasync."""
+"""MCP server entry point for rust-deepsync."""
 
 from __future__ import annotations
 
 from mcp.server.fastmcp import FastMCP
 
-from .client import TerrasyncClient
+from .client import DeepsyncClient
 from .config import parse_settings
 from .tools import analytics, config_tools, endpoints, executions, paths, storage, tasks
 from . import prompts, resources
@@ -13,12 +13,12 @@ from . import prompts, resources
 def create_server() -> FastMCP:
     """Create and configure the MCP server with all tools, resources, and prompts."""
     settings = parse_settings()
-    client = TerrasyncClient(settings)
+    client = DeepsyncClient(settings)
 
     mcp = FastMCP(
-        "terrasync",
+        "deepsync",
         instructions=(
-            "This MCP server provides access to rust-terrasync, a high-performance "
+            "This MCP server provides access to rust-deepsync, a high-performance "
             "data migration tool supporting Local, NFS v3, and S3 storage. "
             "You can manage storage endpoints, create and monitor scan/sync tasks, "
             "query execution history and logs, and analyze scan results. "

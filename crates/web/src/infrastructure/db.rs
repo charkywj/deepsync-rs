@@ -10,7 +10,7 @@ use super::clickhouse_config::migrate_mode;
 use crate::error::{Result, WebError};
 
 /// 数据库文件默认路径
-const DEFAULT_DB_PATH: &str = "data/terrasync_web.db";
+const DEFAULT_DB_PATH: &str = "data/deepsync_web.db";
 
 /// 单一进程持有数据库租约，避免第二个 GUI 把仍在执行的任务当作崩溃恢复。
 pub fn lock_database() -> Result<File> {
@@ -19,7 +19,7 @@ pub fn lock_database() -> Result<File> {
         .create(true)
         .truncate(false)
         .write(true)
-        .open("data/terrasync_web.lock")?;
+        .open("data/deepsync_web.lock")?;
     file.try_lock()?;
     Ok(file)
 }

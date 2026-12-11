@@ -12,7 +12,7 @@ use crate::types::SentinelData;
 
 /// 获取哨兵文件路径
 ///
-/// 路径伪装为系统运行时文件，不包含 "terrasync" / "license" / "seal" 等关键词。
+/// 路径伪装为系统运行时文件，不包含 "deepsync" / "license" / "seal" 等关键词。
 /// 文件名由 `license_id` 的 SHA-256 前 16 字符构成，无法从文件名反推 license。
 pub fn sentinel_path(license_id: &str) -> PathBuf {
     let hash = sha256_hex(license_id.as_bytes());

@@ -67,7 +67,7 @@ if [[ -v LAB_HDFS_MANAGED_DIR ]]; then
   ssh_options=(-F /dev/null -o GlobalKnownHostsFile=/dev/null)
 fi
 
-ci_dir="${LAB_HDFS_CI_DIR:-$HOME/.local/share/terrasync-hdfs-ci}"
+ci_dir="${LAB_HDFS_CI_DIR:-$HOME/.local/share/deepsync-hdfs-ci}"
 nss="$ci_dir/pkg/usr/lib/x86_64-linux-gnu/libnss_wrapper.so"
 for file in "$ci_dir/tunnel_key" "$ci_dir/known_hosts" "$ci_dir/client.keytab" "$nss"; do
   [[ -r "$file" ]] || { echo "HDFS tunnel prerequisite unavailable: $file" >&2; exit 2; }
@@ -77,14 +77,14 @@ done
 # unless the root-owned, narrow output rules are still installed. Jobs running
 # as github-runner already share the same runner credentials and trust boundary.
 [[ "$(id -u)" == 1000 ]] || { echo 'HDFS tunnel requires the CI uid 1000' >&2; exit 2; }
-rules="$(sudo -n /usr/sbin/nft list table inet terrasync_hdfs)" || {
+rules="$(sudo -n /usr/sbin/nft list table inet deepsync_hdfs)" || {
   echo 'HDFS tunnel firewall cannot be verified' >&2; exit 2;
 }
 normalized_rules="$(printf '%s' "$rules" | python3 -c 'import sys; print(" ".join(sys.stdin.read().split()))')"
-expected_rules='table inet terrasync_hdfs { chain output { type filter hook output priority filter; policy accept; ip daddr { 127.0.0.160, 127.0.0.162 } tcp dport 8020 meta skuid != 1000 reject with icmp port-unreachable ip daddr { 127.0.0.161, 127.0.0.163, 127.0.0.164 } tcp dport 9866 meta skuid != 1000 reject with icmp port-unreachable ip daddr 127.0.0.164 tcp dport 10088 meta skuid != 1000 reject with icmp port-unreachable } }'
+expected_rules='table inet deepsync_hdfs { chain output { type filter hook output priority filter; policy accept; ip daddr { 127.0.0.160, 127.0.0.162 } tcp dport 8020 meta skuid != 1000 reject with icmp port-unreachable ip daddr { 127.0.0.161, 127.0.0.163, 127.0.0.164 } tcp dport 9866 meta skuid != 1000 reject with icmp port-unreachable ip daddr 127.0.0.164 tcp dport 10088 meta skuid != 1000 reject with icmp port-unreachable } }'
 [[ "$normalized_rules" == "$expected_rules" ]] || { echo 'HDFS tunnel firewall configuration differs from the approved rules' >&2; exit 2; }
 if [[ "$managed" == false ]]; then
-  runtime="$(mktemp -d "${RUNNER_TEMP:-/tmp}/terrasync-hdfs-tunnel.XXXXXXXX")"
+  runtime="$(mktemp -d "${RUNNER_TEMP:-/tmp}/deepsync-hdfs-tunnel.XXXXXXXX")"
   trap terminate_command INT TERM HUP
   trap cleanup EXIT
 fi
@@ -143,7 +143,7 @@ ssh "${ssh_options[@]}" -N -T -i "$ci_dir/tunnel_key" \
   -L 127.0.0.163:9866:10.30.3.163:9866 \
   -L 127.0.0.164:9866:10.30.3.164:9866 \
   -L 127.0.0.164:10088:10.30.3.164:88 \
-  terrasync-fwd@10.128.135.164 &
+  deepsync-fwd@10.128.135.164 &
 tunnel_pid=$!
 launching=false
 [[ "$cancel_pending" == false ]] || terminate_command
@@ -163,9 +163,9 @@ fi
 (echo > /dev/tcp/127.0.0.160/8020) 2>/dev/null || { echo 'HDFS tunnel did not become ready' >&2; exit 1; }
 export LD_PRELOAD="$nss${LD_PRELOAD:+:$LD_PRELOAD}" NSS_WRAPPER_HOSTS="$runtime/hosts"
 export NSS_WRAPPER_PASSWD=/etc/passwd NSS_WRAPPER_GROUP=/etc/group KRB5_CONFIG="$runtime/krb5.conf"
-export LAB_HDFS_LOCATION='hdfs://terrasync-lab-ci%40HDFS.INTERNAL@hdfscluster/'
-export LAB_HDFS_ADMIN_USER='terrasync-lab-ci@HDFS.INTERNAL' LAB_HDFS_CONFIG_DIR="$runtime"
-export LAB_HDFS_KEYTAB="$ci_dir/client.keytab" LAB_HDFS_BASE_PATH='/tmp/terrasync-nightly/terrasync-lab-ci'
+export LAB_HDFS_LOCATION='hdfs://deepsync-lab-ci%40HDFS.INTERNAL@hdfscluster/'
+export LAB_HDFS_ADMIN_USER='deepsync-lab-ci@HDFS.INTERNAL' LAB_HDFS_CONFIG_DIR="$runtime"
+export LAB_HDFS_KEYTAB="$ci_dir/client.keytab" LAB_HDFS_BASE_PATH='/tmp/deepsync-nightly/deepsync-lab-ci'
 export LAB_HDFS_FINGERPRINT='hdfscluster-kerberos/10.30.3.160+10.30.3.162/ssh-gateway-10.128.135.164'
 launching=true
 setsid "$@" &

@@ -64,7 +64,7 @@ type IdentityLock = UnixListener;
 #[cfg(target_os = "linux")]
 fn lock_job_identity(key: &str) -> std::result::Result<IdentityLock, TryLockError> {
     // 抽象 Unix 地址在同一网络命名空间内唯一，最后一个 FD 关闭时由内核释放。
-    let address = SocketAddr::from_abstract_name(format!("terrasync-job-{key}")).map_err(TryLockError::Error)?;
+    let address = SocketAddr::from_abstract_name(format!("deepsync-job-{key}")).map_err(TryLockError::Error)?;
     UnixListener::bind_addr(&address).map_err(|error| match error.kind() {
         ErrorKind::AddrInUse => TryLockError::WouldBlock,
         _ => TryLockError::Error(error),
@@ -80,10 +80,10 @@ fn lock_job_identity(key: &str) -> std::result::Result<IdentityLock, TryLockErro
     let home = home_dir().filter(|path| path.is_absolute()).ok_or_else(|| {
         TryLockError::Error(Error::new(
             ErrorKind::NotFound,
-            "Cannot resolve home directory for the TerraSync job lock",
+            "Cannot resolve home directory for the DeepSync job lock",
         ))
     })?;
-    let directory = home.join(".terrasync").join("locks");
+    let directory = home.join(".deepsync").join("locks");
     create_dir_all(&directory).map_err(TryLockError::Error)?;
     let lock = OpenOptions::new()
         .create(true)

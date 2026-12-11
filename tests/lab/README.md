@@ -1,6 +1,6 @@
-# Terrasync integration lab
+# Deepsync integration lab
 
-The lab is shared by `nfs-rs`, `data-mover-rs`, and `terrasync-rs`.
+The lab is shared by `nfs-rs`, `data-mover-rs`, and `deepsync-rs`.
 
 Evidence availability, November 16: the older `/tmp` artifacts cited below did
 not survive the environment refresh. Their dated execution figures are
@@ -54,10 +54,10 @@ python3 tests/lab/run-scan-generation-result.py
 
 ## 迁移代次提交结果
 
-构建 `cargo build --locked --bin terrasync` 后运行：
+构建 `cargo build --locked --bin deepsync` 后运行：
 
 ```sh
-LAB_TERRASYNC_BIN=/path/to/terrasync \
+LAB_DEEPSYNC_BIN=/path/to/deepsync \
 LAB_COPY_RESULT_LOG_DIR=/path/to/new-results \
 python3 tests/lab/run-notification-archive-local.py --copy-generation-result
 ```
@@ -84,20 +84,20 @@ python3 tests/lab/run-notification-archive-local.py --copy-generation-result
 ## Direct 取消回归
 
 `verify-direct-cancel.py` 在真实远端 Local 目标和 QUIC 链路上验证 Direct 取消。
-先构建 `cargo build --release --bin terrasync` 和
+先构建 `cargo build --release --bin deepsync` 和
 `cargo test -p app --features remote --test direct_cancel_real --no-run`；后者输出独立测试二进制路径。
 
 ```sh
 timeout 1200 python3 tests/lab/verify-direct-cancel.py \
-  --binary /path/to/release/terrasync \
+  --binary /path/to/release/deepsync \
   --sender-test-binary /path/to/direct_cancel_real-HASH \
-  --work-dir /tmp/terrasync-direct-cancel-RUN \
+  --work-dir /tmp/deepsync-direct-cancel-RUN \
   --run-id nightly-direct-cancel-YYYYMMDD-HHMM \
-  --ssh-key /path/to/terrasync_lab
+  --ssh-key /path/to/deepsync_lab
 ```
 
 默认在目标 VM `10.131.9.13` 启动正式 Receiver，业务连接走 `10.10.1.13`；
-runner 调用 `prepare-run.sh`／`cleanup-run.sh`，只写本次 `/var/lib/terrasync-ci/<run>/`。
+runner 调用 `prepare-run.sh`／`cleanup-run.sh`，只写本次 `/var/lib/deepsync-ci/<run>/`。
 测试 Sender 使用生产 QUIC transport，在远端确认私有补丁已接收或原生文件校验开始后
 主动关闭连接。阶段确认使用 Linux `/proc/<pid>/fdinfo`：basis 读取为 positioned read，
 校验使用顺序读取；测试不依赖固定睡眠来猜测阶段，也不向生产代码加入暂停入口。
@@ -380,7 +380,7 @@ metadata preservation to be verified without privileged local writes.
 
 The self-hosted runner uses the same environment as `data-mover-rs`. It must
 provide `LAB_S3_ACCESS_KEY` and `LAB_S3_SECRET_KEY`, Python 3 with `boto3`, and
-the `terrasync-lab` SSH key. Direct data-network traffic must bypass any system
+the `deepsync-lab` SSH key. Direct data-network traffic must bypass any system
 HTTP proxy. Rust 1.95.0 with Clippy and rustfmt must be preinstalled; nightly
 sets `RUSTUP_TOOLCHAIN=1.95.0` and verifies it instead of downloading tools at
 runtime.
@@ -389,7 +389,7 @@ The `TS-SINGLE` matrix additionally requires CI-only `LAB_CIFS_USERNAME`,
 `LAB_CIFS_PASSWORD`, `LAB_DXN_S3_ACCESS_KEY`, and `LAB_DXN_S3_SECRET_KEY`.
 The FAS2750 share defaults to `ontap_lisaauto_cifs`; all values can be
 overridden by runner-only `LAB_*` settings and must never enter logs or reports.
-Its writable lab root is `ci/terrasync-data-mover` by default
+Its writable lab root is `ci/deepsync-data-mover` by default
 (`LAB_CIFS_WRITABLE_ROOT`), rather than the share root. This is required because
 the FAS volume uses UNIX security style and the SMB user receives ordinary
 `Change` permissions, not ownership or ACL-administration rights.
@@ -410,15 +410,15 @@ the tunnel afterward. Both HDFS gates hold the shared lab lock while the
 forwards are active. The gateway is a single point of failure for the test
 path; NameNode HA does not make the gateway highly available.
 
-The runner-only directory `~/.local/share/terrasync-hdfs-ci` contains
+The runner-only directory `~/.local/share/deepsync-hdfs-ci` contains
 `tunnel_key`, pinned `known_hosts`, `client.keytab`, and the extracted Ubuntu
 `libnss-wrapper` library under `pkg/usr/lib/x86_64-linux-gnu/`. The dedicated
-`terrasync-fwd` SSH key is restricted to the six required TCP destinations;
-`terrasync-lab-ci@HDFS.INTERNAL` owns only its private test directory under
-`/tmp/terrasync-nightly/terrasync-lab-ci`. Protect these files as credentials.
+`deepsync-fwd` SSH key is restricted to the six required TCP destinations;
+`deepsync-lab-ci@HDFS.INTERNAL` owns only its private test directory under
+`/tmp/deepsync-nightly/deepsync-lab-ci`. Protect these files as credentials.
 No node service keytab or HDFS administrator keytab belongs on the runner.
 The runner also installs `hdfs-runner/loopback.nft` at
-`/etc/terrasync-hdfs/loopback.nft`, enables the adjacent systemd service, and
+`/etc/deepsync-hdfs/loopback.nft`, enables the adjacent systemd service, and
 installs `hdfs-runner/sudoers-read-rules` through `visudo`. These rules reject
 access to the six local forward ports from every OS UID except the CI UID
 1000; the sudo rule permits only reading this nftables table. The wrapper
@@ -470,7 +470,7 @@ resources after verifying that the cgroup is empty. It checks the lease at
 files and any retained lock in place for a later check or operator action.
 
 Persistent records live at
-`~/.local/state/terrasync-hdfs-managed/<run-id>/state.json`. A rerun with the
+`~/.local/state/deepsync-hdfs-managed/<run-id>/state.json`. A rerun with the
 same ID reports the current record immediately and succeeds only for an
 already published certification with build evidence. The original caller owns the lease and
 certification. For a fresh attempt use a new run ID.
@@ -495,7 +495,7 @@ It emits 64 independent cell records for Local, NFSv3, NFSv4.0, NFSv4.1,
 FAS2750 CIFS, standard S3, DXN S3, and HDFS. Every cell preloads its source,
 runs the protocol-neutral `Storage + run_local_transfer` single-process path,
 verifies every stream with copy-time BLAKE3, reads the destination back, and
-records the exact terrasync and data-mover commits. Its aggregate also requires
+records the exact deepsync and data-mover commits. Its aggregate also requires
 successful HDFS and DXN prefix cleanup; the dedicated DXN test bucket must have
 versioning disabled and its object/multipart prefix is checked afterward. This runner intentionally
 does not route through the legacy URL-dispatching CLI. FAS2750 and DXN
@@ -884,14 +884,14 @@ HTTP 204 callback 核验具体原因，数据库核验失败／成功代次、�
 也适用于 `--consumer-recovery` 和 `--copy-data-cancel`。集群目录按作业路由，单个作业的事实位于
 同一分片。测试使用私有网络和独占数据库，退出时销毁容器。
 
-跨进程接管通过实际 CLI 验证，使用 `LAB_TERRASYNC_BIN` 指向本次构建的二进制，使用
+跨进程接管通过实际 CLI 验证，使用 `LAB_DEEPSYNC_BIN` 指向本次构建的二进制，使用
 `LAB_TAKEOVER_LOG_DIR` 指定一个尚不存在的子目录保存各进程日志。
 需要 Linux Docker 及进入容器网络命名空间的权限（`nsenter`）。nightly 的 `copy-takeover` 作业在独立的
 GitHub 托管 runner 上构建 release CLI 并运行此测试，上传包含总日志及逐进程日志的 `copy-takeover-*` 产物。
 
 ```sh
-cargo build --locked --bin terrasync
-LAB_TERRASYNC_BIN=/absolute/path/to/target/debug/terrasync \
+cargo build --locked --bin deepsync
+LAB_DEEPSYNC_BIN=/absolute/path/to/target/debug/deepsync \
 LAB_TAKEOVER_LOG_DIR=/absolute/path/to/new-process-logs \
 python3 tests/lab/run-notification-archive-local.py --multi-shard --copy-takeover
 ```
@@ -929,7 +929,7 @@ before／after／after／before／before／after 顺序各运行三次；
 | 目录删源、落库 | 5.07 / 4.87 / 4.97 | 4.87 / 5.11 / 4.97 | 234176 / 225980 / 223844 | 226164 / 230728 / 221612 |
 
 耗时中位数变化分别为 0%、+1.14%、0%，RSS 中位数变化为 −2.79%、−2.20%、+0.08%。
-原始样本与每轮日志位于 `/tmp/terrasync-ready-window-perf/`；基线／变更程序 SHA-256
+原始样本与每轮日志位于 `/tmp/deepsync-ready-window-perf/`；基线／变更程序 SHA-256
 分别为 `67cac56a0443fa9fbd46b9609c626741e6590f3329362dee7d7eeeaef1b47134`、
 `5ee66e95d0c00dbee7f5bbd03182cb859b7dde4e91a01372c15a74ba2ba31e97`。
 这一小样本只能限定本项 Local 正常开销，不能证明加速、release 达标或约 200 MiB 目标已满足；
@@ -1037,7 +1037,7 @@ before、after、after、before、before、after 交错执行；每轮 1000 个 
 耗时中位数 4.39→4.30 秒（−2.05%），RSS 中位数 192.55→191.43 MiB（−0.58%）。
 这些小样本显示本项未出现明显正常开销增长，不能据此宣称加速、release 或整轮规模达标；
 不替代此前仍超约 200 MiB 的 Local 目录场景或大规模／其他后端验收。
-原始样本、配置、运行日志与程序位于 `/tmp/terrasync-s3-direct-cleanup-perf/`，
+原始样本、配置、运行日志与程序位于 `/tmp/deepsync-s3-direct-cleanup-perf/`，
 基线／变更程序 SHA-256 分别为 `b8a57a2d85059136721041d70c86d2ddb34d863e00069c790dc6c40a5f07b028`、
 `cd743d8c7d2862e0d90b17aa53fe6ff9194a648f66fafbc14388113e316630fc`。
 该性能夹具及功能夹具的独占容器均已清理。
@@ -1100,7 +1100,7 @@ Rust 1.98.1，两份程序按 before、after、after、before、before、after �
 耗时中位数均为 4.50 秒，RSS 中位数 191.84→189.44 MiB（−1.25%）。
 计时仅覆盖完整 CLI，轮后核验全部目标数据／tags、源保留及无残留 upload。
 本项小样本未见明显正常开销增长，不作为加速、release、大规模历史或全部后端达标结论。
-完整样本、配置、程序与日志在 `/tmp/terrasync-direct-version-perf/`；两份程序 SHA-256 为
+完整样本、配置、程序与日志在 `/tmp/deepsync-direct-version-perf/`；两份程序 SHA-256 为
 `cd743d8c7d2862e0d90b17aa53fe6ff9194a648f66fafbc14388113e316630fc`、
 `eb508dce9ce5c321db34f392918d8781e4498672019d52eb5b18e710c73f7b96`。
 功能和性能夹具的独占容器均已清理。
@@ -1162,7 +1162,7 @@ unordered／Direct／quick、并发 16、批次 100000，dev debug=0／increment
 每轮完整 CLI 结束后独立核验全部目标字节／tags、源保留及无未完成 upload。
 该小样本正常 Direct 路径没有明显开销增长，不作为 Checkpointed／AtomicReplace 吞吐、
 release、大规模历史、全部后端或约 200 MiB 目标的整体验收结论。
-样本、配置、程序和日志保存在 `/tmp/terrasync-all-policy-version-perf/`；程序 SHA-256 为
+样本、配置、程序和日志保存在 `/tmp/deepsync-all-policy-version-perf/`；程序 SHA-256 为
 `eb508dce9ce5c321db34f392918d8781e4498672019d52eb5b18e710c73f7b96`、
 `9c9353fe01172d365de6218fa4380f46b6cca23ca4a3171f73c10ebf25fef4ec`。
 本项独占容器全部清理，未修改 nfs-rs。
@@ -1217,7 +1217,7 @@ incremental=0，基线主项目 `25a1ed8`，两份程序均固定 Native `8bfa32
 状态明细仍待外部接收，归档 diagnostics_complete=false，任务 Completed 且错误数为零；
 没有将“已保存报告”误作“外部已接收明细”。初次性能夹具错误要求此标志为 true，基线已拒绝
 该断言；修正为真实未投递状态后重跑全部十二轮，该试跑不纳入样本。
-完整逐轮样本、50 ms RSS 采样、配置、程序与日志保存在 `/tmp/terrasync-copy-binding-perf/`。
+完整逐轮样本、50 ms RSS 采样、配置、程序与日志保存在 `/tmp/deepsync-copy-binding-perf/`。
 基线／变更程序 SHA-256 分别为
 `9c9353fe01172d365de6218fa4380f46b6cca23ca4a3171f73c10ebf25fef4ec`、
 `fcb480c4a6efe557339efe1b14509374ac09b076cd85c1601e6a0398d6b99238`。
@@ -1296,7 +1296,7 @@ source_cleanup 25 项通过／8 项 ignored，最后 app/all-targets Clippy 通�
 此小样本不说明此前目录约 220 MiB 已修复，仍不代替约 200 MiB 目标、release、其他后端或大规模验收。
 旧版拒绝历史源清理，不能用普通清理 A/B 冒充新历史清理路线的成功吞吐对照；上面的绝对大历史耗时
 单独保留，后续仍需优化串行历史删除及全部条目的异步删源。
-样本、50 ms RSS 采样、日志和固定程序保存在 `/tmp/terrasync-versioned-latest-cleanup-perf/`。
+样本、50 ms RSS 采样、日志和固定程序保存在 `/tmp/deepsync-versioned-latest-cleanup-perf/`。
 基线／变更程序 SHA-256 分别为
 `fcb480c4a6efe557339efe1b14509374ac09b076cd85c1601e6a0398d6b99238`、
 `86924b205a1b19b2445394b78d684ab1284e217521caceae96fb58bc13ecd4b7`。
@@ -1329,7 +1329,7 @@ ClickHouse、16／100000、unordered／Direct／quick，Rust 1.98.1 dev debug=0�
 变更版目录最大约 226.55 MiB。每轮独立核验全部内容、源文件／目录删除、目录纳秒 mtime／mode、
 base 与最终报告；未配置 callback 的计划保留事件待外部接收，diagnostics_complete=false。
 小样本未见明显公共路径开销增长，不宣称加速、约 200 MiB 目标或新历史路径大规模性能达标。
-原始十二轮、50 ms RSS 采样、日志与程序在 `/tmp/terrasync-purge-conflicting-current-perf/`。
+原始十二轮、50 ms RSS 采样、日志与程序在 `/tmp/deepsync-purge-conflicting-current-perf/`。
 基线／变更 SHA-256 为
 `86924b205a1b19b2445394b78d684ab1284e217521caceae96fb58bc13ecd4b7`、
 `e2ff05fe74da33b7cb41012a86aeffc39ea268a714b1e9faa3d9bb5b6b21445e`；独占容器已清理。
@@ -1385,7 +1385,7 @@ Single／双副本真实版本化源夹具现为 88 轮：16 轮正常、38 轮�
 一次任务错误，至少两批 callback 明细且每批不超过 64 事件。208 条新增逐版本原因通过
 HTTP 204 接收；取消／网络／源变化／历史目标拒绝及原有恢复亦通过。大历史两种部署均精确
 删除 256 条记录，不增加数据 GET 或目标复制次数：源 tags 两次，目标数据写入一次。
-原始日志 `/tmp/terrasync-marker-safe-versioned88-real.log`。
+原始日志 `/tmp/deepsync-marker-safe-versioned88-real.log`。
 
 主项目 fmt、workspace/all-targets 检查与 Clippy、workspace 测试（不含 root 包）和
 16 项串行远程进程回归通过；同一依赖下普通源清理 48 轮全部复跑通过。工具链为 Rust 1.98.1，
@@ -1409,8 +1409,8 @@ Rust 1.98.1。独占 2 CPU／1536 MiB Single ClickHouse、1 CPU／768 MiB RustFS
 目标数据 PUT 一次。性能场景无 callback 配置，其交付证据来自另行运行的 88 轮故障回归。
 
 六轮样本、50 ms RSS 采样、日志、固定程序与校验和在
-`/tmp/terrasync-purge-failure-history-perf/`，程序 `/tmp/run_purge_failure_history_perf.py`，
-日志 `/tmp/terrasync-marker-safe-history-perf.log`。基线 SHA-256 为
+`/tmp/deepsync-purge-failure-history-perf/`，程序 `/tmp/run_purge_failure_history_perf.py`，
+日志 `/tmp/deepsync-marker-safe-history-perf.log`。基线 SHA-256 为
 `e2ff05fe74da33b7cb41012a86aeffc39ea268a714b1e9faa3d9bb5b6b21445e`，变更为
 `6a0511a748c6bbfb625af15d9c6f5954dfafe22409ee48b386769af17a712cd6`。
 该有限历史规模的收益不代表 release、任意版本数、其他对象设备或全后端约 200 MiB 目标达标。
@@ -1428,8 +1428,8 @@ Rust 1.98.1。独占 2 CPU／1536 MiB Single ClickHouse、1 CPU／768 MiB RustFS
 
 有限样本中开销与优化前相当，平铺耗时变化小于 5%；目录 RSS 仍高于约 200 MiB 目标。
 不宣称普通路径加速或大规模／release 性能达标。十二轮样本、日志和 RSS 采样在
-`/tmp/terrasync-purge-failure-local-perf/`，脚本 `/tmp/run_purge_failure_local_perf.py`，
-日志 `/tmp/terrasync-marker-safe-local-perf.log`；固定程序与上面的版本化对照相同。
+`/tmp/deepsync-purge-failure-local-perf/`，脚本 `/tmp/run_purge_failure_local_perf.py`，
+日志 `/tmp/deepsync-marker-safe-local-perf.log`；固定程序与上面的版本化对照相同。
 两组性能测试及全部故障夹具的独占容器均已清理。
 
 
@@ -1458,7 +1458,7 @@ query_current_copy_entries 扩展回读 CopyCatalogueEntry，保留 CopyCompleti
 和取消。新增数据库单元验证投影仍是一条版本，但原始位置和段长独立保留、非法长度拒绝。
 Single／双副本的既有三组真实代次测试通过，新增检查分段 0/1/2、段长 1、末段标记、当前执行
 授权以及旧映射与原始元数据；原有断连、静默超时、闪断恢复和取消读取也通过。
-原始日志 `/tmp/terrasync-history-data-generations-real.log`。
+原始日志 `/tmp/deepsync-history-data-generations-real.log`。
 
 版本化源真实全套扩为 108 轮：24 正常、50 失败、34 恢复，两种部署均独立核验源／目标历史、
 base 和最终报告，HTTP 204 排空明细。新增 quick／full 的三数据版本迁移；旧目标 tags 改变、
@@ -1470,7 +1470,7 @@ base 和最终报告，HTTP 204 排空明细。新增 quick／full 的三数据�
 恰好三个原发布版本。删除标记保护和已有 256 历史的最新状态目标场景保持通过。
 聚焦入口为在现有 --copy-versioned-source-cleanup 之前设置 LAB_OBJECT_HISTORY_ONLY=true，
 仅执行两种部署共 22 轮（8 正常、14 失败）；不把该聚焦结果当作 108 轮全套通过。
-原始日志 `/tmp/terrasync-history-data108-real.log` 与 `/tmp/terrasync-history-focused22-real.log`。
+原始日志 `/tmp/deepsync-history-data108-real.log` 与 `/tmp/deepsync-history-focused22-real.log`。
 
 普通源 48 轮及主项目五项 Rust 检查（含 16 项远程进程回归）通过，Rust 1.98.1；已有警告和
 ignored 条目保留。初次额外真实夹具修正了 SELECT 位于 HTTP body 的故障注入位置及 bootstrap
@@ -1490,7 +1490,7 @@ ignored 条目保留。初次额外真实夹具修正了 SELECT 位于 HTTP body
 目录三对样本 5.01→5.17 秒（+3.19%），RSS 183.57→183.82 MiB（+0.13%，最高 190.06 MiB）。
 不将单轮波动隐去或宣称已定位固定性能回退；这些有限样本不认证所有规模／后端约 200 MiB。
 性能期间无 CI／构建并发，独占容器已清理。样本及两组原始结果在
-`/tmp/terrasync-history-data-perf/`，程序 `/tmp/run_history_data_local_perf.py` 与复测脚本，
+`/tmp/deepsync-history-data-perf/`，程序 `/tmp/run_history_data_local_perf.py` 与复测脚本，
 变更前 SHA-256 `6a0511a748c6bbfb625af15d9c6f5954dfafe22409ee48b386769af17a712cd6`，
 变更后 `f1d75f8d40a117eaf592d948576472185ffe66547a8f98b093e69174d9a0f6e6`。
 
@@ -1536,7 +1536,7 @@ the proxy decorates/round-trips only the continuation. Evidence:
 `/tmp/native-marker-pagination-ci{,-driver}.log` (53/53). Prefix confirmation can include
 neighboring names; it does not assume the cursor is a lexical key or a relative path.
 
-Main checks are `/tmp/terrasync-history-marker-pagination-final-{fmt,check,clippy,tests,remote}.log`
+Main checks are `/tmp/deepsync-history-marker-pagination-final-{fmt,check,clippy,tests,remote}.log`
 and `-ci-driver.log`: all five passed, including 16 serial remote-process cases;
 existing large-error and other project warnings remain. The meaningful source-marker
 unit covers immutable marker evidence, mixed timestamp precision and changed/missing
@@ -1562,8 +1562,8 @@ passed (20 normal, 20 failures). Retain-full then delete-incremental now also co
 three data versions plus two markers: base 5→0, zero transfer bytes, original target
 version IDs unchanged, and all source history removed after full verification.
 The ordinary fixture passed 48 generations (12 normal, 18 faulted, 18 recovery).
-Logs: `/tmp/terrasync-history-marker-{full126,ordinary48}-after-pagination-real.log` and
-`/tmp/terrasync-history-marker-focused40-real.log`. Reports remain queryable, diagnostics
+Logs: `/tmp/deepsync-history-marker-{full126,ordinary48}-after-pagination-real.log` and
+`/tmp/deepsync-history-marker-focused40-real.log`. Reports remain queryable, diagnostics
 are drained by HTTP 204, and deleting generations leave base empty. The earlier
 122-generation run remains under `-full122-real.log`; it predates the added mixed-marker
 incremental case and is not counted as the expanded final suite.
@@ -1573,7 +1573,7 @@ Cargo executables. Before: main `54cb831` production code / Native `69814a5`, SH
 `f1d75f8d40a117eaf592d948576472185ffe66547a8f98b093e69174d9a0f6e6`.
 Final after: this feature's production code / Native `45e70fa`, SHA-256
 `260c0115eabead3e05ad3aa958098744ed0eac5f9996a27ca375eab225eb934b`.
-Fixed binaries and metadata are in `/tmp/terrasync-history-marker-perf/`;
+Fixed binaries and metadata are in `/tmp/deepsync-history-marker-perf/`;
 the final pair is recorded in `final-binaries.json`.
 The final 24 measurements use 3000 × 1 KiB Local files, flat and 100 × 30 tree,
 DeleteSource, Single ClickHouse limited to 2 CPU/1536 MiB, 16/100000,
@@ -1590,9 +1590,9 @@ this is not callback success.
 | Tree, six pairs | 5.170 → 5.170 | 0.00% | 204.37 → 203.76 | -0.30% |
 
 Final raw samples, 50 ms RSS, stdout, stderr, time files and summary are in
-`/tmp/terrasync-history-marker-perf/final-local/`; the driver is
+`/tmp/deepsync-history-marker-perf/final-local/`; the driver is
 `/tmp/run_history_marker_final_local_perf.py`, log
-`/tmp/terrasync-history-marker-final-local-perf.log`. The fixed threshold checker
+`/tmp/deepsync-history-marker-final-local-perf.log`. The fixed threshold checker
 passes both scenarios. Highest final-after RSS was 210.46 MiB. Directory median
 remains above roughly 200 MiB; release/large/other-backend scope and uninterrupted
 memory growth remain uncertified.
@@ -1635,13 +1635,13 @@ full-history/completed-key set; the library continuation tracker still has its o
 已经在途的复制仍由原生取消和清理收束。
 
 结构、行为两步分别通过五项 Rust CI，证据为
-`/tmp/terrasync-copy-receiver-{extract,cancel}-ci-results.json` 和对应检查日志；
+`/tmp/deepsync-copy-receiver-{extract,cancel}-ci-results.json` 和对应检查日志；
 已有大错误类型等 warning 保留，没有新增存储接口。新增三个确定性回归验证
 128 项预取消队列、空闲等待及此前真实失败的保留，原测试未改。
 
 真实故障命令为 `python3 tests/lab/run-notification-archive-local.py --copy-data-cancel`
 （使用上述外置 Cargo target 和 dev/test profile 环境）。证据
-`/tmp/terrasync-copy-receiver-cancel-active-data-real.log`：Single／双副本、全量／增量、
+`/tmp/deepsync-copy-receiver-cancel-active-data-real.log`：Single／双副本、全量／增量、
 Direct／Checkpointed 的 16 个持续断连／静默超时故障及 8 次检查点复用均通过；
 独立核验源完整、Direct 坏目标移除、恢复字节少于整文件、32 个 HTTP 204 终态汇总
 诊断完整，数据库原始原因仍在 callback 且最终报告可查询。注入到收尾约 3.3～6.3 秒，
@@ -1666,11 +1666,11 @@ ReadyFileCleanup 保持原清理的一项在途上限，等待者最多随复制
 历史及目录照常收尾，不把证明用于失败轮或后续代次。
 
 两个确定性门闩及一个实际 Local 源快照绑定回归通过，原有清理测试不改变行为，日志为
-`/tmp/terrasync-streamed-object-gate-pair-tests.log`。
+`/tmp/deepsync-streamed-object-gate-pair-tests.log`。
 五项 Rust CI 全部通过（包括 16 个串行远程进程场景）：
-`/tmp/terrasync-published-target-proof-reviewed-ci-results.json` 及同名前缀各检查日志。
+`/tmp/deepsync-published-target-proof-reviewed-ci-results.json` 及同名前缀各检查日志。
 最终全 workspace/all-targets Clippy 为
-`/tmp/terrasync-published-target-proof-reviewed-clippy.log`；既有大错误类型等 warning
+`/tmp/deepsync-published-target-proof-reviewed-clippy.log`；既有大错误类型等 warning
 保留。工具链 Rust 1.98.1，未在 CI 配置的 1.95 工具链上另跑。
 
 真实专项命令（沿用外置 Cargo target/profile 环境）：
@@ -1685,19 +1685,19 @@ LAB_OBJECT_COMBINED_ONLY=true python3 tests/lab/run-notification-archive-local.p
 最后一个源仍在；最后核验恰好 98 次删除、没有删后源读取、恰好 98 次目标 tags 校验、98 个扫描文件、零错误、完整
 HTTP 204 诊断／可查询报告及 base=0。专项持有请求使用 30 秒读取／操作时限，生产默认及
 普通故障场景仍保持各自原时限。日志：
-`/tmp/terrasync-published-target-proof-final-eight-real.log`。
+`/tmp/deepsync-published-target-proof-final-eight-real.log`。
 
 后者在真实 DELETE 在途时拒绝数据库事实，两个失败轮及两个恢复轮均通过；失败源及
 已复制目标保留，callback 同时有数据库原因和 source_deletion_unconfirmed 的具体路径，
 一项任务错误、零复制数据错误，恢复后 base=0，最终报告可查。日志：
-`/tmp/terrasync-published-target-proof-final-combined-real.log`。
+`/tmp/deepsync-published-target-proof-final-combined-real.log`。
 最终组合另重跑普通对象 48 轮、版本化源 126 轮、持续数据库故障 16 场景及 8 次检查点
-复用，全部通过，日志为 `/tmp/terrasync-published-target-proof-final-{ordinary48,versioned126,active-data}-real.log`，
-汇总 `/tmp/terrasync-published-target-proof-final-real-results.json`。
+复用，全部通过，日志为 `/tmp/deepsync-published-target-proof-final-{ordinary48,versioned126,active-data}-real.log`，
+汇总 `/tmp/deepsync-published-target-proof-final-real-results.json`。
 
-失败样本 `/tmp/terrasync-streamed-object-eight-real{,2,3,4,5}.log` 保留：先修正夹具初始化
+失败样本 `/tmp/deepsync-streamed-object-eight-real{,2,3,4,5}.log` 保留：先修正夹具初始化
 尚无 active state 的处理；随后出现默认 dev 栈溢出，测试入口单独 Box 和缩短 match
-临时值都未解决。GDB `/tmp/terrasync-streamed-object-gdb-real.log` 定位实际 Receiver→S3
+临时值都未解决。GDB `/tmp/deepsync-streamed-object-gdb-real.log` 定位实际 Receiver→S3
 SDK HEAD 调用链；最终仅把符合条件的清理 future 放堆上（每 worker 一项）后，默认线程栈
 通过，没有使用 RUST_MIN_STACK。第五轮已证明前 96 个源提前删除，但故意持有尾部请求超过
 原一秒检测时限；专项夹具独立调整时限后完整通过，原断连／静默超时故障仍用原配置。
@@ -1720,15 +1720,15 @@ unordered／Direct／quick、删源、隔离 Single ClickHouse；S3 额外隔离
 `260c0115eabead3e05ad3aa958098744ed0eac5f9996a27ca375eab225eb934b`；
 修复后程序为本步骤生产实现，SHA-256
 `a11d52c4005fea9b7e45d800e59b31a73ada1e1ea1bae838ea5f52f4adf86ee4`。
-固定程序及元数据 `/tmp/terrasync-streamed-object-perf/published-proof-binaries.json`，
+固定程序及元数据 `/tmp/deepsync-streamed-object-perf/published-proof-binaries.json`，
 最终原始样本／RSS／汇总在 `published-proof-{local,s3}/`，脚本为
 `/tmp/run_streamed_object_published_proof_{local,s3}_perf.py`，日志为
-`/tmp/terrasync-streamed-object-published-proof-{local,s3}-perf.log`。
+`/tmp/deepsync-streamed-object-published-proof-{local,s3}-perf.log`。
 
 原候选 SHA75afd0 的 Local24 通过，但 S3 历史目标先回退6.23%；反向12轮后合并
 12前／12后仍回退约7.30%，未按达标提交。固定同一清理连接的8轮试验未改善（+4.64%），
 代码撤回；并发一的8轮对照基本持平（-0.12%），说明应继续检查并发等待。
-真实 red 回归 `/tmp/terrasync-streamed-object-target-proof-red-real.log` 在6.41秒明确断言
+真实 red 回归 `/tmp/deepsync-streamed-object-target-proof-red-real.log` 在6.41秒明确断言
 98个文件发生196次目标tags读取：复制刚校验过，清理又在门闩内重复读取。
 随后扩展应用内既有复制结果为私有字段、不可克隆、绑定源 Arc 的 CopiedPublication，
 成功的数据／元数据校验才能构造；不同源快照（即使同路径／同身份）不能消费。
@@ -1739,7 +1739,7 @@ unordered／Direct／quick、删源、隔离 Single ClickHouse；S3 额外隔离
 
 原始失败候选样本 `s3/`、反向 `s3-reverse/`、未采用 `context-probe/`、并发一
 `s3-concurrency-one/` 和对应脚本／日志均保留，未混入最终程序统计。
-诊断日志 `/tmp/terrasync-streamed-object-{s3,s3-reverse,context-probe,s3-concurrency-one}-perf.log`。
+诊断日志 `/tmp/deepsync-streamed-object-{s3,s3-reverse,context-probe,s3-concurrency-one}-perf.log`。
 这些实测及一读预算回归定位了重复目标核验和串行等待；不把未改善的连接池假设写成原因。
 
 
@@ -1785,17 +1785,17 @@ other consumers or lifecycle guards. No public data-mover API was added.
 
 Five Rust CI checks passed using Rust 1.98.1, including workspace tests (app
 348 passed/47 ignored) and all 16 serial remote-process scenarios. Existing
-large-error warnings remain. Logs are `/tmp/terrasync-directory-errors-{fmt,check,clippy,tests,remote}.log`
-and results `/tmp/terrasync-directory-errors-ci-results.json`. Real permission
-and callback results are `/tmp/terrasync-directory-errors-reviewed-real.log` (including
+large-error warnings remain. Logs are `/tmp/deepsync-directory-errors-{fmt,check,clippy,tests,remote}.log`
+and results `/tmp/deepsync-directory-errors-ci-results.json`. Real permission
+and callback results are `/tmp/deepsync-directory-errors-reviewed-real.log` (including
 the final writable-directory mtime assertion); the original
 12 ready-window generations also pass in
-`/tmp/terrasync-directory-errors-ready-window-real.log`.
+`/tmp/deepsync-directory-errors-ready-window-real.log`.
 The first independent checker mistakenly treated planned retention events as
 Copy errors; its failed run is preserved at
-`/tmp/terrasync-directory-errors-retention-fixture-first-real.log`. Production
+`/tmp/deepsync-directory-errors-retention-fixture-first-real.log`. Production
 code was not changed to accommodate that checker. The red regression before
-error reporting is `/tmp/terrasync-directory-errors-red.log`.
+error reporting is `/tmp/deepsync-directory-errors-red.log`.
 
 The fixed full-CLI before SHA-256 is
 `a11d52c4005fea9b7e45d800e59b31a73ada1e1ea1bae838ea5f52f4adf86ee4`
@@ -1815,9 +1815,9 @@ mtime/mode, empty base and saved final report, and samples RSS every 50 ms.
 
 The fixed 5% time checker passes both. Maximum after RSS is 215.23 MiB.
 Fixed binaries, hashes and all raw time/RSS/stdout/stderr records are under
-`/tmp/terrasync-directory-errors-perf/`, driver
+`/tmp/deepsync-directory-errors-perf/`, driver
 `/tmp/run_directory_errors_local_perf.py`, log
-`/tmp/terrasync-directory-errors-local-perf.log`. No callback is configured for
+`/tmp/deepsync-directory-errors-local-perf.log`. No callback is configured for
 performance samples, so their planned retention events are undelivered
 (`diagnostics_complete=false`), not external delivery success. This does not
 certify a 200 MiB ceiling, release/large workloads, sustained memory growth,
@@ -1855,12 +1855,12 @@ checkpoint recoveries, checking retained sources, Direct cleanup, checkpoint
 reuse and complete callbacks. Fault-to-stop time includes detection and final
 notification and is not a universal three-second recovery claim.
 
-Evidence: `/tmp/terrasync-metadata-cancel-{baseline-version56,version56}-real.log`
+Evidence: `/tmp/deepsync-metadata-cancel-{baseline-version56,version56}-real.log`
 are the two original failing runs;
-`/tmp/terrasync-reported-entry-fact-drain-red-runtime.log` is the focused red;
-`/tmp/terrasync-reported-entry-fact-drain-{focused,version56-real,final-active-data-real}.log`
+`/tmp/deepsync-reported-entry-fact-drain-red-runtime.log` is the focused red;
+`/tmp/deepsync-reported-entry-fact-drain-{focused,version56-real,final-active-data-real}.log`
 are successful focused, metadata and final fatal-database checks.
-`/tmp/terrasync-reported-entry-fact-drain-ci-results.json` records final five-check
+`/tmp/deepsync-reported-entry-fact-drain-ci-results.json` records final five-check
 results; the driver is `-final-ci-driver.log`. Existing typed large-error warnings
 remain. This fixes deterministic lost facts after reported copy errors, without
 removing the existing allowance for genuinely unavailable asynchronous facts.
@@ -1886,7 +1886,7 @@ The incremental worker checks cancellation before dequeue, closes its input and
 settles started history; it does not drop in-flight storage work or count
 unstarted entries as failures. These cases exit within 0.5 seconds and preserve
 the earlier typed cause. Their red and green logs are
-`/tmp/terrasync-incremental-metadata-queue-cancel-{red,focused}.log`.
+`/tmp/deepsync-incremental-metadata-queue-cancel-{red,focused}.log`.
 The real S3 function-level cancellation cases return
 within one second of the caller signal. The independent target proxy observes
 zero data GET, data PUT or DELETE, exactly one held request per case and exact
@@ -1897,15 +1897,15 @@ NFS/other-protocol or shared network-jitter-budget certification.
 After integrating the independent fact-drain fix, five Rust CI checks pass again:
 app 355 passed/48 ignored, all 16 serial remote-process scenarios, Rust 1.98.1.
 The 56-generation metadata suite and six real S3 cancellations pass on the
-combined source. Final logs are `/tmp/terrasync-metadata-cancel-final-{fmt,check,clippy,tests,remote}.log`
+combined source. Final logs are `/tmp/deepsync-metadata-cancel-final-{fmt,check,clippy,tests,remote}.log`
 and `-final-{six,version56,active-data}-real.log`. The final sequential CI/runtime/
-build driver and results are `/tmp/terrasync-metadata-cancel-final-validation-{driver.log,results.json}`;
-five-check results are `/tmp/terrasync-metadata-cancel-final-ci-results.json`.
+build driver and results are `/tmp/deepsync-metadata-cancel-final-validation-{driver.log,results.json}`;
+five-check results are `/tmp/deepsync-metadata-cancel-final-ci-results.json`.
 This final run also repeats all 16 real database failures/eight checkpoint recoveries.
-The red is `/tmp/terrasync-metadata-cancel-red.log`. The first new S3 fixture
+The red is `/tmp/deepsync-metadata-cancel-red.log`. The first new S3 fixture
 wrongly rejected the normal bucket-versioning connection probe; only its proxy
 was fixed. That failed run is preserved at
-`/tmp/terrasync-metadata-cancel-bucket-probe-fixture-first-real.log`.
+`/tmp/deepsync-metadata-cancel-bucket-probe-fixture-first-real.log`.
 
 Fixed full-CLI before SHA-256 (229e8dd):
 `44749452931678ac92f09bcde0e49b666b4921ebfcba958e0c59107a8f682a7c`.
@@ -1936,12 +1936,12 @@ Preserve status is undelivered (`diagnostics_complete=false`); unchanged/metadat
 incremental has no pending events. Neither is external callback receipt proof.
 
 Raw records, bootstrap logs, RSS, time/stdout/stderr, fixed binaries, hashes and
-owned server logs/state are at `/tmp/terrasync-metadata-cancel-perf/`;
+owned server logs/state are at `/tmp/deepsync-metadata-cancel-perf/`;
 `final-binaries.json` records the final pair. The earlier pre-queue-guard candidate
 and its separate 36 samples remain in `local-final-pool512/` and are not mixed;
 final rows/summary are `local-final-queue-guard/{results,summary}.json`, driver
 `/tmp/run_metadata_cancel_queue_guard_local_perf.py`, log
-`/tmp/terrasync-metadata-cancel-queue-guard-local-perf.log`. Containers/volumes are removed.
+`/tmp/deepsync-metadata-cancel-queue-guard-local-perf.log`. Containers/volumes are removed.
 Initial lab qualification is preserved separately: 12 full samples under pool192
 preceded a first baseline incremental health-probe timeout; a fresh identical
 container also failed with no OOM. Only changing the global pool 192→512 made
@@ -2026,18 +2026,18 @@ change was performed.
 
 Final evidence on the development host:
 
-- `/tmp/terrasync-directory-cancel-final-ci-results.json` and the five CI logs.
-- `/tmp/terrasync-directory-cancel-final-nfs10-real.log`, including exact callback
+- `/tmp/deepsync-directory-cancel-final-ci-results.json` and the five CI logs.
+- `/tmp/deepsync-directory-cancel-final-nfs10-real.log`, including exact callback
   counts, zero incremental replay and independent source/target checks.
-- `/tmp/terrasync-directory-cancel-final-permission10-pool512-real.log`;
+- `/tmp/deepsync-directory-cancel-final-permission10-pool512-real.log`;
   the failed 192-profile log is preserved separately as
-  `/tmp/terrasync-directory-cancel-final-permission10-real.log`.
+  `/tmp/deepsync-directory-cancel-final-permission10-real.log`.
 - `/tmp/native-nfs-metadata-cancel-final-real-driver.log`,
   `/tmp/native-nfs-prefix-cache-{red,green}-real.log`,
   `/tmp/native-nfs-prefix-cache-metadata16-real.log` and both Native CI scopes.
 - The first fixture's KILL assumption, the repeated rearming, ordinary-atime
   failures and Guest Agent preparation failure remain in the
-  `/tmp/terrasync-directory-cancel-*-real.log` diagnostic series.
+  `/tmp/deepsync-directory-cancel-*-real.log` diagnostic series.
 
 The fixed before/after CLI benchmark used Rust 1.98.1 dev/debug=0,
 16 workers/100000 batch, unordered/Direct/quick and the shared Single ClickHouse
@@ -2062,7 +2062,7 @@ were pending and cannot be counted as externally delivered. Before SHA-256 is
 `3e13852acce572092bd4e272807cae63f93f41beaf6bd243bc30c5e236a92418`;
 after is `90d7a5645609070ec8396304c156c0203c0752eff936d46bc20da7ce322d76b4`.
 Exact binaries, hashes, all raw/summary results, bootstrap runs, sampled RSS and
-server diagnostics are under `/tmp/terrasync-directory-cancel-perf/`.
+server diagnostics are under `/tmp/deepsync-directory-cancel-perf/`.
 
 Final architecture review keeps migration/source-deletion decisions in the task
 layer, execution cancellation in the existing copy_execution domain, bounded
@@ -2097,7 +2097,7 @@ It runs concurrently with fact draining, and its private completion proof avoids
 reapplying root attributes at the later empty-directory finish. The original
 unconfirmed-receipt source-deletion behavior is preserved. A real root cancellation
 initially exposed premature flat-file deletion; that failed run was recorded at
-`/tmp/terrasync-root-cancel-nfs-second-real.log`, and was not passing evidence.
+`/tmp/deepsync-root-cancel-nfs-second-real.log`, and was not passing evidence.
 The first attempt stopped at a misplaced test assertion caught by compilation.
 
 Local/NFS reuse their existing Metadata/Namespace/persist_observed operations;
@@ -2191,21 +2191,21 @@ pending, not externally received. Before SHA-256 is
 
 Historical evidence locations (no longer available in the current environment):
 
-- `/tmp/terrasync-root-final-ci-results.json`, five CI logs,
-  `/tmp/terrasync-root-final-reviewed-clippy.log`, `/tmp/terrasync-root-final-no-db.log`.
-- `/tmp/terrasync-root-cancel-nfs-third-real.log` and
-  `/tmp/terrasync-root-source-acquisition-first-real.log` (20 passing jobs).
-- `/tmp/terrasync-root-old-directory-cancel-real.log`,
-  `/tmp/terrasync-root-old-directory-ready-first-real.log` (directory permissions),
-  `/tmp/terrasync-root-ready-window-first-real.log`.
+- `/tmp/deepsync-root-final-ci-results.json`, five CI logs,
+  `/tmp/deepsync-root-final-reviewed-clippy.log`, `/tmp/deepsync-root-final-no-db.log`.
+- `/tmp/deepsync-root-cancel-nfs-third-real.log` and
+  `/tmp/deepsync-root-source-acquisition-first-real.log` (20 passing jobs).
+- `/tmp/deepsync-root-old-directory-cancel-real.log`,
+  `/tmp/deepsync-root-old-directory-ready-first-real.log` (directory permissions),
+  `/tmp/deepsync-root-ready-window-first-real.log`.
 - `/tmp/native-local-root-{red,first-green,ci-driver,ci-remaining-retry-driver}.log`,
   `/tmp/native-nfs-root-{red,focused,ci-driver,ci-remaining-driver}.log`,
   `/tmp/native-nfs-root-metadata16-real/{results.json,*.log}`.
-- `/tmp/terrasync-root-perf/` for both binary identities, all measured/bootstrap
+- `/tmp/deepsync-root-perf/` for both binary identities, all measured/bootstrap
   results, raw RSS, summaries and isolated server diagnostics.
 - Initial compile/mock-row failures, the actual premature-deletion reproduction,
   Native Clippy failure and owned cache-release inventories remain in the matching
-  `/tmp/terrasync-root-*` and `/tmp/native-*-root-*` diagnostic series.
+  `/tmp/deepsync-root-*` and `/tmp/native-*-root-*` diagnostic series.
 
 Final architecture review keeps root observation/proof in copy_root, ordering and
 commit in copy_completion, source-deletion permission in the task cleanup layer,
@@ -2225,7 +2225,7 @@ App results were **370 passed / 52 ignored**, database results **144 passed /
 40 ignored**, and remote-process results **16 passed**. The isolated ignored
 Local no-database empty/nonempty-root case also passed. Existing Clippy warnings
 remain. Raw commands, exit codes, source manifests and the reviewed diff are at
-`/root/.cache/terrasync-validation-20261116/independent-software/`.
+`/root/.cache/deepsync-validation-20261116/independent-software/`.
 Subsequent runtime changes need new source-bound validation.
 
 The passive lab observer was independently reviewed before execution. Its
@@ -2269,7 +2269,7 @@ changed by about +0.02%; the maximum after RSS across scenarios was 250.34 MiB.
 These finite dev samples do not establish a 200-MiB bound or large-scale behavior.
 Raw results, 50-ms RSS samples, GNU time records, correctness checks, binary and
 helper identities, and resource supervision are retained in
-`/root/.cache/terrasync-validation-20261116/independent-performance/`.
+`/root/.cache/deepsync-validation-20261116/independent-performance/`.
 
 An independently executed 8-round thread trace and two empty-root traces showed
 that synchronous progress-thread joins can actually wait 5–100 ms for the

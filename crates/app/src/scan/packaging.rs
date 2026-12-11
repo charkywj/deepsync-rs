@@ -53,7 +53,7 @@ impl PackageFilter {
 }
 impl TraversalFilter for PackageFilter {
     fn resume_key(&self) -> Option<Vec<u8>> {
-        let mut key = b"terrasync-package-filter-v1\0".to_vec();
+        let mut key = b"deepsync-package-filter-v1\0".to_vec();
         key.extend(self.dsl.resume_key()?);
         key.push(u8::from(self.enabled));
         key.extend_from_slice(&(self.extra_depth as u64).to_le_bytes());

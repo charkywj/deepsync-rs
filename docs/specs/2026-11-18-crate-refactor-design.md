@@ -1,8 +1,8 @@
-# TerraSync crate 重构实施方案
+# DeepSync crate 重构实施方案
 
 ## 当前单文件复制重构范围（2026-11-25）
 
-针对当前锁定的 data-mover `3988745`，首个可独立验收的切片为单进程复制一个无历史版本的普通文件，覆盖直接写入、断点续传和迁移模式下的删源判定。单进程指同一 TerraSync 进程访问源端和目标端，存储可以是远程服务。
+针对当前锁定的 data-mover `3988745`，首个可独立验收的切片为单进程复制一个无历史版本的普通文件，覆盖直接写入、断点续传和迁移模式下的删源判定。单进程指同一 DeepSync 进程访问源端和目标端，存储可以是远程服务。
 
 从生产入口验证发布后按[已传输字节口径](../adr/0001-local-copy-transferred-bytes.md)记账、所需元数据失败时保留源文件，以及目标在删源前被替换时阻止误删。历史版本顺序、目录收尾和双进程协议留给后续切片。
 
@@ -24,7 +24,7 @@
 
 | 所属 crate | 负责什么 | 调用方通过什么使用它 |
 | --- | --- | --- |
-| 根二进制、`cli` | 启动、命令参数、配置优先级、证书输入、面向用户的错误和退出码 | 同一 `terrasync` 提供本地命令、Sender 的 `sync --remote` 和 Receiver 的 `serve`。CLI 调用 app 用例，默认构建提供双进程功能 |
+| 根二进制、`cli` | 启动、命令参数、配置优先级、证书输入、面向用户的错误和退出码 | 同一 `deepsync` 提供本地命令、Sender 的 `sync --remote` 和 Receiver 的 `serve`。CLI 调用 app 用例，默认构建提供双进程功能 |
 | `web` | HTTP／WS、任务管理、SQLite 执行记录、callback 接收和存储浏览 | 通过 app 启动任务，通过共享报告契约更新进度。端点检测和目录浏览可直接使用 data-mover |
 | `app` | 执行一项产品任务，持有执行身份，协调存储、数据库、统计、取消和收尾 | 对外提供扫描、本地迁移、远端发送、远端接收、校验等用例。调用方只传任务请求与本次执行所需上下文 |
 | `task-model` | CLI、Web、app、db 或协议真正共享的值类型及纯决策 | 保留观察、代次决策、源端策略，加入共用的诊断值类型。正常依赖限于模型及其所需基础库 |
@@ -82,7 +82,7 @@ B 批次先从改动前的 v14 编码记录代表性固定字节样本，包含 
 1. **合并 Receiver 会话入口和主循环。** 将 `receiver.rs` 中的 `recv_file_list_and_data_phase` 归入 `RemoteReceiverSession`，让同一会话拥有唯一读取循环、在途请求和落盘结果。保留容量 16 的落盘命令队列以及由主循环并发排空的无界 ACK 通道，避免两侧互等待，下游接纳数据后才归还额度。验证控制流先到 `TransferDone`、数据迟到、关闭中仍有磁盘任务等情况。最终进度和 `AllDone` 应在已请求项取得终态、落盘任务收束后发出。[会话实现与顺序测试](../../crates/app/src/remote_receiver_session.rs)
 2. **让 CLI 调用两个远端用例。** 将 `serve_cmd` 中的目标存储创建、bind、证书写出、accept、单次接收和成功后的 `wait_idle` 收入 app 接收用例。CLI 保留参数解析；Sender 同步改为通过 app 远端发送入口启动。保留证书先于 accept 写出、写证书失败告警、版本和 token 校验、连接错误的类型及退出语义。远端仍拒绝源端删除和打包；逐项失败计入报告，会话失败通过调用结果返回。验收默认 CLI 启动两进程、证书与鉴权、断连退出、最终文件和报告。[CLI 现有时序](../../crates/cli/src/commands.rs) · [真实子进程测试](../../tests/remote_process_e2e.rs)
 3. **替换普通本地全量路径上的消息队列。** 在 app 本地迁移模块内用现有有界 MPMC 通道表示条目、打包结果及错误。同步迁移 sender worker、`LocalCopyReceiver` 和 `AppError` 的相关分支。逐条核对容量 128、多个 worker 竞争领取、队列满时取消、生产者关闭后的排空和故障来源。复用 `LocalCopyExecutor`。远端协议测试仍可在内存 transport 上驱动。[本地队列与测试](../../crates/app/src/sender/copy_queue.rs) · [本地执行器](../../crates/app/src/receiver/in_process.rs) · [全量路径分派](../../crates/app/src/orchestrator/full.rs)
-4. **最后接 Cargo feature。** 建立 `terrasync-rs/remote → cli/remote → app/remote → transport/quic`，由默认根构建启用。Web 的 app 依赖使用本地功能；若 cli 有默认 remote，根依赖 cli 时须关闭其默认 feature 并显式转发。删除 CLI 的直接 transport 依赖并迁移其错误转换；对 app 的远端模块、测试、examples 及相应错误分支按需加 feature 条件。分别检查独立 Web、本地根二进制、默认根二进制和 GUI 构建。目标是前两者的正常依赖图不启用 `transport/quic`，默认二进制仍提供两种远端角色。[根 features](../../Cargo.toml) · [app 依赖](../../crates/app/Cargo.toml) · [直接使用 QUIC 的 lab 测试](../../crates/app/tests/direct_cancel_real.rs)
+4. **最后接 Cargo feature。** 建立 `deepsync-rs/remote → cli/remote → app/remote → transport/quic`，由默认根构建启用。Web 的 app 依赖使用本地功能；若 cli 有默认 remote，根依赖 cli 时须关闭其默认 feature 并显式转发。删除 CLI 的直接 transport 依赖并迁移其错误转换；对 app 的远端模块、测试、examples 及相应错误分支按需加 feature 条件。分别检查独立 Web、本地根二进制、默认根二进制和 GUI 构建。目标是前两者的正常依赖图不启用 `transport/quic`，默认二进制仍提供两种远端角色。[根 features](../../Cargo.toml) · [app 依赖](../../crates/app/Cargo.toml) · [直接使用 QUIC 的 lab 测试](../../crates/app/tests/direct_cancel_real.rs)
 
 ### D　收拢本地迁移、扫描与执行配置
 
@@ -98,10 +98,10 @@ B 批次先从改动前的 v14 编码记录代表性固定字节样本，包含 
 | --- | --- | --- |
 | A | `cargo test --locked -p task-model -p app -p web --features app/remote` | 报告 JSON、重试身份、脱敏、SQLite 回执幂等、终态排序和 CLI／Web 的迁移代次对照一致 |
 | B | `cargo test --locked -p transport --features quic`；落盘及会话运行 `cargo test --locked -p app --features remote --lib`，逐项核对原用例；用 `cargo tree --locked -p transport -e normal` 查依赖 | wire 字节样本一致，落盘与 ACK 用例通过，完整 SDK 从 transport 正常依赖消失 |
-| C | `cargo check --locked -p app --no-default-features --all-targets`、`cargo check --locked -p web`、`cargo check --locked -p terrasync-rs --no-default-features`、`cargo check --locked -p terrasync-rs --features gui,license`；`cargo test --locked --test remote_process_e2e -- --test-threads=1` | 单独用 `cargo tree --locked -p web -e normal,features` 和 `cargo tree --locked -p terrasync-rs --no-default-features -e normal,features` 检查 QUIC feature。默认 CLI 的远端命令、满队列取消、两端退出码、报告和文件均符合基线 |
+| C | `cargo check --locked -p app --no-default-features --all-targets`、`cargo check --locked -p web`、`cargo check --locked -p deepsync-rs --no-default-features`、`cargo check --locked -p deepsync-rs --features gui,license`；`cargo test --locked --test remote_process_e2e -- --test-threads=1` | 单独用 `cargo tree --locked -p web -e normal,features` 和 `cargo tree --locked -p deepsync-rs --no-default-features -e normal,features` 检查 QUIC feature。默认 CLI 的远端命令、满队列取消、两端退出码、报告和文件均符合基线 |
 | D | `cargo test --locked -p app --lib`（其中扫描定向运行 `cargo test --locked -p app --lib scan`）。按受影响路径执行代次矩阵、实验室故障与性能对照 | 全量／增量选择、源端留删、目标内容及元数据、checkpoint 与累计值一致；失败和取消后旧执行收束 |
 
-- **真实续扫测试。** 在已配置的实验室，分别指定 Single／Cluster 的测试实例，允许测试创建和清理独立临时数据库。用 `cargo build --locked -p terrasync-rs --features lab-fault-injection` 构建被测 CLI，把 `TERRASYNC_TEST_BINARY` 指向该二进制的绝对路径，按测试设置 ClickHouse 环境变量。运行 `cargo test --locked -p app --features lab-fault-injection --test scan_resume -- --ignored --test-threads=1`。当前四个用例均需显式启用并记录执行结果。[续扫集成测试](../../crates/app/tests/scan_resume.rs)
+- **真实续扫测试。** 在已配置的实验室，分别指定 Single／Cluster 的测试实例，允许测试创建和清理独立临时数据库。用 `cargo build --locked -p deepsync-rs --features lab-fault-injection` 构建被测 CLI，把 `DEEPSYNC_TEST_BINARY` 指向该二进制的绝对路径，按测试设置 ClickHouse 环境变量。运行 `cargo test --locked -p app --features lab-fault-injection --test scan_resume -- --ignored --test-threads=1`。当前四个用例均需显式启用并记录执行结果。[续扫集成测试](../../crates/app/tests/scan_resume.rs)
 - **数据库与恢复。** 触及持久化扫描或复制时，分别覆盖 ClickHouse Single 和 Cluster。注入源端、目标端或数据库的闪断、持续断连、超时及恢复，记录检测时间和故障识别后的时间；扫描的源端／ClickHouse 在识别后同一故障恢复预算约 3 秒。检查响应丢失后按执行身份处理、在途写入收束，以及终态可解释。触及通知时验证可用 ClickHouse 独立归档、callback 首次失败后最多再试 3 次、相同批次重试、HTTP 2xx 接收以及通知失败不改变任务结果。[故障约束](../external-dependency-failures.md) · [实验室约束](../../tests/lab/README.md)
 - **性能。** 改到队列、遍历或收尾后，同数据、同并发、同扫描模式对照。不落库 Unordered 和 Blocks 各有自己的基线。全量及全量续扫吞吐损失目标不超过 5%，增量及增量续扫不超过 10%，增量分别测无变化和约 1% 增删改。报告净吞吐、续扫重放与整轮耗时、峰值 RSS 和持续增长，约 200 MiB 为优化目标。[性能基线](../perf/scan-performance-baseline.md) · [开发验收标准](../development.md)
 - **合入。** 结构提交与行为修复分开。Web 的同步／校验任务取消传递、展示代次推断、创建任务时的目标路径参数，单列为待复现问题。每批评审实际依赖方向、跨模块公开类型和错误链，执行 Rust CI 中的 fmt、check、clippy、workspace 测试及串行远端 E2E。涉及前端或 MCP 契约时再执行对应流水线。软件、模拟故障和真实环境的结果分别记录。[架构审查](../architecture-review.md) · [CI 命令](../../.github/workflows/ci.yml)

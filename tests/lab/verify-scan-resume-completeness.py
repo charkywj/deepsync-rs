@@ -184,11 +184,11 @@ class Case:
     def start(self, number):
         env = os.environ.copy()
         for key in list(env):
-            if key.startswith("TERRASYNC_LAB_SCAN_"):
+            if key.startswith("DEEPSYNC_LAB_SCAN_"):
                 del env[key]
-        env["TERRASYNC_LAB_SCAN_CHECKPOINT_EVERY_MS"] = "60000" if self.name == "local-flat" else "0"
+        env["DEEPSYNC_LAB_SCAN_CHECKPOINT_EVERY_MS"] = "60000" if self.name == "local-flat" else "0"
         if self.name != "local-flat":
-            env["TERRASYNC_LAB_SCAN_PAUSE_AFTER_CHECKPOINT_MS"] = "15"
+            env["DEEPSYNC_LAB_SCAN_PAUSE_AFTER_CHECKPOINT_MS"] = "15"
         env["NO_PROXY"] = env.get("NO_PROXY", "") + ",10.131.9.11,10.10.1.12,127.0.0.1"
         env["no_proxy"] = env["NO_PROXY"]
         with (self.work / f"attempt-{number}.log").open("w") as output:

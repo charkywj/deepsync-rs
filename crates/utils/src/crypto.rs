@@ -16,13 +16,13 @@ use crate::error::{Result, UtilsError};
 const PASSWORD_SALT_LENGTH: usize = 8;
 const ENCRYPTED_PASSWORD_LENGTH: usize = 73;
 
-/// 内置默认加密密钥（仅当 `TERRASYNC_CRYPTO_KEY` 环境变量未设置时使用）
-/// 生产环境应通过 `TERRASYNC_CRYPTO_KEY` 环境变量设置独立的密钥以提高安全性
-const DEFAULT_CRYPTO_SECRET: &str = "terrasync-secret-key";
+/// 内置默认加密密钥（仅当 `DEEPSYNC_CRYPTO_KEY` 环境变量未设置时使用）
+/// 生产环境应通过 `DEEPSYNC_CRYPTO_KEY` 环境变量设置独立的密钥以提高安全性
+const DEFAULT_CRYPTO_SECRET: &str = "deepsync-secret-key";
 
 /// 获取当前有效的加密密钥
 fn crypto_secret() -> String {
-    std::env::var("TERRASYNC_CRYPTO_KEY").unwrap_or_else(|_| DEFAULT_CRYPTO_SECRET.to_string())
+    std::env::var("DEEPSYNC_CRYPTO_KEY").unwrap_or_else(|_| DEFAULT_CRYPTO_SECRET.to_string())
 }
 
 pub struct CryptoUtil;

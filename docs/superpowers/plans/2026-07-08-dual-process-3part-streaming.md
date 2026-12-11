@@ -25,7 +25,7 @@
   - `StorageEnum::commit_chunk_stream(dest: &StorageEnum, entry: &EntryEnum, size: u64, handle: StreamHandle) -> Result<()>`
   - `StorageEnum::compute_hash(&self, relative_path: &Path, size: u64) -> Result<String>` (BLAKE3 hex)
   - `DataChunk { offset: u64, data: bytes::Bytes }`; `HashCalculator::finalize(self) -> String`; `type CommitCallback = Arc<dyn Fn(u64,u64)+Send+Sync>`.
-  - `.part` path helper: `crate::byte_resume` (`is_part_file`, and the `.terrasync-part` suffix convention used by data-mover). Derive `part_path` the same way `copy_file_with_resume`/`should_resume` already do — reuse that helper, do not hand-roll the suffix.
+  - `.part` path helper: `crate::byte_resume` (`is_part_file`, and the `.deepsync-part` suffix convention used by data-mover). Derive `part_path` the same way `copy_file_with_resume`/`should_resume` already do — reuse that helper, do not hand-roll the suffix.
 
 ---
 
@@ -55,7 +55,7 @@
 
 - [ ] **Step 1: Confirm `DiskCommitMsg` is unused scaffolding**
 
-Run: `cd /home/keyee/Projects/terrasync-rs && git grep -n "DiskCommitMsg::"`
+Run: `cd /home/keyee/Projects/deepsync-rs && git grep -n "DiskCommitMsg::"`
 Expected: no matches (only the enum definition in `message.rs`). If there ARE consumers, stop and reconcile their field access before changing shapes.
 
 - [ ] **Step 2: Edit the enum** — in `crates/transport/src/message.rs`, add `FileBegin` and change `FileChunk` to carry a `DataChunk` (import already present: `use data_mover::{DataChunk, EntryEnum};`).
@@ -262,7 +262,7 @@ async fn dc_writes_full_file_and_acks_success() {
     let acks = run_dc(dest, session, msgs).await;
     assert!(acks.iter().any(|a| matches!(a, transport::message::ReceiverMsg::EntrySuccess { .. })));
     assert_eq!(std::fs::read(tmp.path().join("sub/f.bin")).unwrap(), bytes);      // 最终文件正确
-    assert!(!tmp.path().join("sub/f.bin.terrasync-part").exists());              // .part 已 rename 掉
+    assert!(!tmp.path().join("sub/f.bin.deepsync-part").exists());              // .part 已 rename 掉
 }
 
 #[tokio::test]
@@ -278,7 +278,7 @@ async fn dc_hash_mismatch_rejects_and_cleans_part() {
     let acks = run_dc(dest, session, msgs).await;
     assert!(acks.iter().any(|a| matches!(a, transport::message::ReceiverMsg::EntryError { .. })));
     assert!(!tmp.path().join("f.bin").exists());                    // 不产生最终文件
-    assert!(!tmp.path().join("f.bin.terrasync-part").exists());     // .part 已删除
+    assert!(!tmp.path().join("f.bin.deepsync-part").exists());     // .part 已删除
 }
 
 #[tokio::test]
@@ -439,7 +439,7 @@ async fn finalize_file(
 
 fn noop_commit() -> data_mover::CommitCallback { std::sync::Arc::new(|_off, _len| {}) }
 ```
-Reconcile against real signatures during compile: exact `dest.remove_file`/`create_dir_all`/`set_entry_metadata`/`create_symlink`/`read_symlink` names (`git grep "fn create_dir_all\|fn set_entry_metadata\|fn remove_file" ~/.cargo/git/.../cd6d671/src`), the `StreamHandle: Clone` bound, and `part_path_for` — if `crate::byte_resume` has no such public helper, add a small `pub(crate) fn part_path_for(entry: &EntryEnum) -> PathBuf` there that appends the same `.terrasync-part` suffix `resume_prepare` expects (find the suffix in data-mover `should_resume`/`copy_file_with_resume`).
+Reconcile against real signatures during compile: exact `dest.remove_file`/`create_dir_all`/`set_entry_metadata`/`create_symlink`/`read_symlink` names (`git grep "fn create_dir_all\|fn set_entry_metadata\|fn remove_file" ~/.cargo/git/.../cd6d671/src`), the `StreamHandle: Clone` bound, and `part_path_for` — if `crate::byte_resume` has no such public helper, add a small `pub(crate) fn part_path_for(entry: &EntryEnum) -> PathBuf` there that appends the same `.deepsync-part` suffix `resume_prepare` expects (find the suffix in data-mover `should_resume`/`copy_file_with_resume`).
 
 - [ ] **Step 4: Add `mod disk_commit;` + implement test helpers** — in `crates/app/src/lib.rs` add `pub(crate) mod disk_commit;` (or `pub mod` if tests need it directly; tests use `app::disk_commit::disk_commit_task`, so `pub mod disk_commit;` and `pub(crate)` on internals as needed — expose only `disk_commit_task`). Implement the `mod helpers` (`local_storage`, `entry_for`, `dir_entry`, `session_cfg`, `chunkify`) in the test file.
 
@@ -609,12 +609,12 @@ git add -A && git commit -m "style: cargo fmt" || echo "nothing to format"
 
 **Files:** none (runtime validation; run on migration node `10.128.133.213`). This is the acceptance test the spec requires; capture evidence for the PR.
 
-**Environment (from the PR #1 e2e session):** build on `/root/jay/github/terrasync-rs`; source `nfs://192.168.131.214:/m1-source:/pr1-e2e`, dest export `/m1-target3` on `192.168.131.215`; NFS URL format `nfs://HOST:/EXPORT:/SUBPATH`; local ClickHouse `10.128.133.213:8123`; SSH root/`xuanyuan=1` via askpass.
+**Environment (from the PR #1 e2e session):** build on `/root/jay/github/deepsync-rs`; source `nfs://192.168.131.214:/m1-source:/pr1-e2e`, dest export `/m1-target3` on `192.168.131.215`; NFS URL format `nfs://HOST:/EXPORT:/SUBPATH`; local ClickHouse `10.128.133.213:8123`; SSH root/`xuanyuan=1` via askpass.
 
 - [ ] **Step 1: Build the branch on the node** (feat/byte-level-resume with these changes, data-mover `cd6d6710`), reusing the warm `target/`.
 
-Run (on node): `cd /root/jay/github/terrasync-rs && git fetch && git checkout feat/byte-level-resume && cargo build --release --bin terrasync`
-Expected: `BUILD_RC=0`, binary at `target/release/terrasync`.
+Run (on node): `cd /root/jay/github/deepsync-rs && git fetch && git checkout feat/byte-level-resume && cargo build --release --bin deepsync`
+Expected: `BUILD_RC=0`, binary at `target/release/deepsync`.
 
 - [ ] **Step 2: Stage the controlled dataset** under `m1-source/pr1-e2e` (11 dirs / 8 files / 3 symlinks incl. a 3 GB file) — reuse `make-dataset.sh` from the PR #1 session.
 
@@ -622,25 +622,25 @@ Expected: `BUILD_RC=0`, binary at `target/release/terrasync`.
 
 ```bash
 # Receiver (serve) — writes to m1-target3, prints its TLS cert path
-terrasync -c /root/pr1-config.toml serve --listen 0.0.0.0:9876 \
+deepsync -c /root/pr1-config.toml serve --listen 0.0.0.0:9876 \
   "nfs://192.168.131.215:/m1-target3:/pr1-e2e" --tls-cert-out /root/serve.crt &
 SERVE_PID=$!
 # sample RSS during transfer
 ( while kill -0 $SERVE_PID 2>/dev/null; do ps -o rss= -p $SERVE_PID; sleep 1; done ) > /root/serve_rss.log &
 # Sender
-terrasync -c /root/pr1-config.toml sync -i pr1e2e_dp \
+deepsync -c /root/pr1-config.toml sync -i pr1e2e_dp \
   --remote 127.0.0.1:9876 --tls-server-cert /root/serve.crt \
   "nfs://192.168.131.214:/m1-source:/pr1-e2e" "nfs://192.168.131.215:/m1-target3:/pr1-e2e"
 ```
-(Confirm exact `serve` flag names against `terrasync serve --help` / `commands_enum.rs:151`; `--listen`, dest path arg, and `--tls-cert-out` per `serve_cmd`.)
+(Confirm exact `serve` flag names against `deepsync serve --help` / `commands_enum.rs:151`; `--listen`, dest path arg, and `--tls-cert-out` per `serve_cmd`.)
 
 - [ ] **Step 4: Assert results**
-  - `terrasync -c /root/pr1-config.toml integrity-check "…m1-source:/pr1-e2e" "…m1-target3:/pr1-e2e"` → `All Passed`.
+  - `deepsync -c /root/pr1-config.toml integrity-check "…m1-source:/pr1-e2e" "…m1-target3:/pr1-e2e"` → `All Passed`.
   - `sort -n /root/serve_rss.log | tail -1` → **peak RSS ≪ 3 GB** (target: < ~500 MB). This is the proof the whole-file buffer is gone.
 
 - [ ] **Step 5: Clean up** the node exactly as the PR #1 session did (remove `pr1-e2e` from source + dest, drop CH tables, restore jay's tree to `main` + stash pop). Do **not** leave test data or a modified tree.
 
-- [ ] **Step 6: Post evidence** to issue #21 (integrity result + RSS peak vs. baseline) and open the terrasync PR for `feat/byte-level-resume`.
+- [ ] **Step 6: Post evidence** to issue #21 (integrity result + RSS peak vs. baseline) and open the deepsync PR for `feat/byte-level-resume`.
 
 ---
 

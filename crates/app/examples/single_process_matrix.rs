@@ -271,14 +271,14 @@ mod cleanup_scope_tests {
     #[test]
     fn permits_only_hashed_scopes_under_the_configured_base_and_nameservice() {
         let scope = format!("nightly-{}-matrix", "a".repeat(64));
-        let base = "/tmp/terrasync-nightly/ci";
+        let base = "/tmp/deepsync-nightly/ci";
         let location = "hdfs://hdfscluster/";
-        let root = "hdfs://hdfscluster/tmp/terrasync-nightly/ci";
+        let root = "hdfs://hdfscluster/tmp/deepsync-nightly/ci";
         assert!(hdfs_cleanup_target(root, &scope, base, location).is_ok());
         assert!(hdfs_cleanup_target(root, &scope, base, "hdfs://HdfsCluster/").is_err());
         assert!(
             hdfs_cleanup_target(
-                "hdfs://HdfsCluster/tmp/terrasync-nightly/ci",
+                "hdfs://HdfsCluster/tmp/deepsync-nightly/ci",
                 &scope,
                 base,
                 "hdfs://HdfsCluster/"
@@ -288,7 +288,7 @@ mod cleanup_scope_tests {
         assert!(hdfs_cleanup_target(root, "nightly-important", base, location).is_err());
         assert!(hdfs_cleanup_target(root, &format!("nightly-{}-other", "a".repeat(64)), base, location).is_err());
         assert!(hdfs_cleanup_target("hdfs://hdfscluster/production", &scope, base, location).is_err());
-        assert!(hdfs_cleanup_target("hdfs://other/tmp/terrasync-nightly/ci", &scope, base, location).is_err());
+        assert!(hdfs_cleanup_target("hdfs://other/tmp/deepsync-nightly/ci", &scope, base, location).is_err());
         assert!(hdfs_cleanup_target(root, &format!("nightly-{}-matrix", "A".repeat(64)), base, location).is_err());
     }
 }

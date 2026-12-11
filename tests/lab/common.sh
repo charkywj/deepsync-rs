@@ -3,7 +3,7 @@ set -euo pipefail
 
 LAB_SSH_USER="${LAB_SSH_USER:-ci-runner}"
 LAB_ROOT_SSH_USER="${LAB_ROOT_SSH_USER:-root}"
-LAB_SSH_KEY="${LAB_SSH_KEY:-/home/github-runner/.ssh/terrasync_lab}"
+LAB_SSH_KEY="${LAB_SSH_KEY:-/home/github-runner/.ssh/deepsync_lab}"
 LAB_SOURCE_MGMT="${LAB_SOURCE_MGMT:-10.131.9.12}"
 LAB_DEST_MGMT="${LAB_DEST_MGMT:-10.131.9.13}"
 LAB_WORKER_MGMT="${LAB_WORKER_MGMT:-10.131.9.14}"
@@ -14,15 +14,15 @@ LAB_NFS3_EXPORT="${LAB_NFS3_EXPORT:-/srv/nfs/v3}"
 LAB_NFS40_DATA="${LAB_NFS40_DATA:-10.131.7.201}"
 LAB_NFS40_EXPORT="${LAB_NFS40_EXPORT:-/jay_nfs}"
 LAB_NFS41_EXPORT="${LAB_NFS41_EXPORT:-/srv/nfs/v4}"
-LAB_S3_BUCKET="${LAB_S3_BUCKET:-terrasync-ci}"
+LAB_S3_BUCKET="${LAB_S3_BUCKET:-deepsync-ci}"
 LAB_CIFS_SOURCE_DATA="${LAB_CIFS_SOURCE_DATA:-10.128.61.200}"
 LAB_CIFS_DEST_DATA="${LAB_CIFS_DEST_DATA:-10.128.61.201}"
 LAB_CIFS_SHARE="${LAB_CIFS_SHARE:-ontap_lisaauto_cifs}"
-LAB_CIFS_WRITABLE_ROOT="${LAB_CIFS_WRITABLE_ROOT:-ci/terrasync-data-mover}"
+LAB_CIFS_WRITABLE_ROOT="${LAB_CIFS_WRITABLE_ROOT:-ci/deepsync-data-mover}"
 LAB_DXN_S3_ENDPOINT="${LAB_DXN_S3_ENDPOINT:-http://10.131.7.201:8184}"
 LAB_DXN_S3_BUCKET="${LAB_DXN_S3_BUCKET:-test-agent-s3-bucket-202608301331}"
-LAB_HDFS_LOCATION="${LAB_HDFS_LOCATION:-hdfs://hdfs%2Fterrasync-runner%40HDFS.LOCAL@hdfs-ha/}"
-LAB_HDFS_ADMIN_USER="${LAB_HDFS_ADMIN_USER:-hdfs/terrasync-runner@HDFS.LOCAL}"
+LAB_HDFS_LOCATION="${LAB_HDFS_LOCATION:-hdfs://hdfs%2Fdeepsync-runner%40HDFS.LOCAL@hdfs-ha/}"
+LAB_HDFS_ADMIN_USER="${LAB_HDFS_ADMIN_USER:-hdfs/deepsync-runner@HDFS.LOCAL}"
 LAB_HDFS_CONFIG_DIR="${LAB_HDFS_CONFIG_DIR:-}"
 LAB_HDFS_KEYTAB="${LAB_HDFS_KEYTAB:-}"
 LAB_CLICKHOUSE_DSN="${LAB_CLICKHOUSE_DSN:-http://10.131.9.11:8123}"
@@ -48,7 +48,7 @@ clickhouse_query() {
 
 clickhouse_database_name() {
   local run_id="$1"
-  printf 'terrasync_ci_%s' "${run_id//[^A-Za-z0-9_]/_}"
+  printf 'deepsync_ci_%s' "${run_id//[^A-Za-z0-9_]/_}"
 }
 
 verify_integrity_report() {
@@ -137,7 +137,7 @@ require_single_matrix_credentials() {
 hdfs_run_root() {
   local run_id="$1"
   validate_run_id "$run_id"
-  python3 - "$LAB_HDFS_LOCATION" "$LAB_HDFS_ADMIN_USER" "$run_id" "${LAB_HDFS_BASE_PATH:-/tmp/terrasync-nightly}" <<'PY'
+  python3 - "$LAB_HDFS_LOCATION" "$LAB_HDFS_ADMIN_USER" "$run_id" "${LAB_HDFS_BASE_PATH:-/tmp/deepsync-nightly}" <<'PY'
 import re
 import sys
 import urllib.parse

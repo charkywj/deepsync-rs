@@ -35,14 +35,14 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 #[tokio::test]
 #[ignore = "spawned by the copy progress test with a private fixture"]
 async fn copy_progress_child() -> TestResult {
-    let config = env::var_os("TERRASYNC_COPY_PROGRESS_CONFIG");
+    let config = env::var_os("DEEPSYNC_COPY_PROGRESS_CONFIG");
     AppConfig::init(
         Some(include_str!("../../cli/src/resources/default_config.toml")),
         config.as_deref().map(Path::new),
     )?;
     AppConfig::override_with(|config| config.database.enabled = false)?;
-    let root = env::var("TERRASYNC_COPY_PROGRESS_ROOT")?;
-    let transfer_mode = match env::var("TERRASYNC_COPY_PROGRESS_POLICY")?.as_str() {
+    let root = env::var("DEEPSYNC_COPY_PROGRESS_ROOT")?;
+    let transfer_mode = match env::var("DEEPSYNC_COPY_PROGRESS_POLICY")?.as_str() {
         "direct" => TransferMode::Direct,
         "checkpoint" => TransferMode::Checkpoint,
         _ => return Err("unexpected copy progress policy".into()),
@@ -52,13 +52,13 @@ async fn copy_progress_child() -> TestResult {
         job_dir: format!("{root}/job"),
         job_dir_pre_existing: Path::new(&format!("{root}/job")).exists(),
         src_path: format!("{root}/source"),
-        dest_path: env::var("TERRASYNC_COPY_PROGRESS_TARGET").unwrap_or_else(|_| format!("{root}/target")),
+        dest_path: env::var("DEEPSYNC_COPY_PROGRESS_TARGET").unwrap_or_else(|_| format!("{root}/target")),
         source_cleanup: SourceCleanupPolicy::Retain,
-        enable_integrity_check: env::var_os("TERRASYNC_COPY_PROGRESS_READ_BACK").is_some(),
+        enable_integrity_check: env::var_os("DEEPSYNC_COPY_PROGRESS_READ_BACK").is_some(),
         enable_acl: false,
         r#match: None,
         exclude: None,
-        qos: Some(env::var("TERRASYNC_COPY_PROGRESS_QOS")?),
+        qos: Some(env::var("DEEPSYNC_COPY_PROGRESS_QOS")?),
         peak_qos_rate: 1.0,
         block_size: Some("4MiB".into()),
         delta_size_threshold: None,
@@ -67,7 +67,7 @@ async fn copy_progress_child() -> TestResult {
         packaged: false,
         package_depth: 0,
         raw_command_line: String::new(),
-        progress_callback_url: Some(CallbackEndpoint::parse(&env::var("TERRASYNC_COPY_PROGRESS_CALLBACK")?)?),
+        progress_callback_url: Some(CallbackEndpoint::parse(&env::var("DEEPSYNC_COPY_PROGRESS_CALLBACK")?)?),
         transfer_mode,
         delete_target: false,
         concurrency: Some(1),
@@ -95,10 +95,10 @@ fn start(root: &Path, endpoint: &CallbackEndpoint, policy: &str, qos: &str, audi
             "copy_progress_real_tests::copy_progress_child",
             "--nocapture",
         ])
-        .env("TERRASYNC_COPY_PROGRESS_ROOT", root)
-        .env("TERRASYNC_COPY_PROGRESS_CALLBACK", endpoint.request_url().as_str())
-        .env("TERRASYNC_COPY_PROGRESS_POLICY", policy)
-        .env("TERRASYNC_COPY_PROGRESS_QOS", qos)
+        .env("DEEPSYNC_COPY_PROGRESS_ROOT", root)
+        .env("DEEPSYNC_COPY_PROGRESS_CALLBACK", endpoint.request_url().as_str())
+        .env("DEEPSYNC_COPY_PROGRESS_POLICY", policy)
+        .env("DEEPSYNC_COPY_PROGRESS_QOS", qos)
         .env("DATA_MOVER_LOCAL_READ_INFLIGHT", "1")
         .env("DATA_MOVER_LOCAL_WRITE_INFLIGHT", "1")
         .stdout(Stdio::null())

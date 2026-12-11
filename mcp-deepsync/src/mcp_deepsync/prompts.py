@@ -73,7 +73,7 @@ Please proceed step by step."""
     @mcp.prompt()
     def storage_overview() -> str:
         """Summarize all endpoints, paths, and task statuses for situational awareness."""
-        return """Please provide a complete overview of the current terrasync environment:
+        return """Please provide a complete overview of the current deepsync environment:
 
 1. List all endpoints using endpoint_list.
 2. For each endpoint, list its paths using path_manage (action="list").

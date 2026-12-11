@@ -10,7 +10,7 @@ use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
 #[command(name = "license-gen")]
-#[command(about = "Terrasync license generation tool")]
+#[command(about = "Deepsync license generation tool")]
 struct Cli {
     #[command(subcommand)]
     command: Commands,

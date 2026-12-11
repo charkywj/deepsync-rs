@@ -1,9 +1,9 @@
 [package]
-name = "terrasync-rs"
+name = "deepsync-rs"
 version = "0.1.0"
 authors = ["jay.xu <jay.xu@lenovonetapp.com>"]
 edition = "2024"
-repository = "https://github.com/JayTsu-sh/terrasync-rs"
+repository = "https://github.com/JayTsu-sh/deepsync-rs"
 readme = "README.md"
 license = "MIT"
 keywords = ["cli", "starter"]
@@ -12,7 +12,7 @@ description = """
 """
 
 [[bin]]
-name = "terrasync"
+name = "deepsync"
 path = "src/main.rs"
 
 [workspace]

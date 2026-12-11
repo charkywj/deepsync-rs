@@ -140,7 +140,7 @@ impl NotificationRecord {
 
     fn content_id(&self) -> String {
         let mut hash = blake3::Hasher::new();
-        hash.update(b"terrasync/notification-archive/v1\0");
+        hash.update(b"deepsync/notification-archive/v1\0");
         for value in [&self.round_id, &self.attempt_id, &self.payload_json] {
             hash.update(&(value.len() as u64).to_le_bytes());
             hash.update(value.as_bytes());
@@ -284,7 +284,7 @@ impl ClickHouseDatabase {
         let _write = self.catalogue_write_guard().await;
         let table = self.notification_table();
         let mut hash = blake3::Hasher::new();
-        hash.update(b"terrasync/notification-batch/v1\0");
+        hash.update(b"deepsync/notification-batch/v1\0");
         hash.update(&revision.to_le_bytes());
         for record in records {
             hash.update(record.record_id.as_bytes());

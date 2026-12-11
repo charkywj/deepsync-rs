@@ -1,10 +1,10 @@
 //! License 授权模块
 //!
-//! 提供 terrasync 的离线 license 验证、激活和生成功能。
+//! 提供 deepsync 的离线 license 验证、激活和生成功能。
 //!
 //! ## 架构
 //! - 生成工具（`license-gen`）使用 Ed25519 私钥签发 license 文件
-//! - terrasync 使用编译嵌入的公钥验证签名
+//! - deepsync 使用编译嵌入的公钥验证签名
 //! - 首次激活时采集机器指纹并通过 HMAC 绑定
 //! - 后续运行时验证签名 + 指纹 + 时间
 

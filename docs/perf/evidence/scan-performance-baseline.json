@@ -10,7 +10,7 @@
     "historical_directories": 3368427
   },
   "pr135": {
-    "url": "https://github.com/JayTsu-sh/terrasync-rs/pull/135",
+    "url": "https://github.com/JayTsu-sh/deepsync-rs/pull/135",
     "commit": "8a91f7ca43b4bfd157efd719d4a51b84dd2f9331",
     "unit": "files/second as originally reported; excludesdirectories",
     "results": [
@@ -42,8 +42,8 @@
     ]
   },
   "pr137": {
-    "url": "https://github.com/JayTsu-sh/terrasync-rs/pull/137",
-    "committed_document_reference": "https://github.com/JayTsu-sh/terrasync-rs/blob/f7e6f988b1ef13d2e649a2ecb06a28ab4bf25798/.claude/docs/architecture.md",
+    "url": "https://github.com/JayTsu-sh/deepsync-rs/pull/137",
+    "committed_document_reference": "https://github.com/JayTsu-sh/deepsync-rs/blob/f7e6f988b1ef13d2e649a2ecb06a28ab4bf25798/.claude/docs/architecture.md",
     "nodb_seconds": 966.88,
     "end_nodb_throughput_difference_percent": 0.0021,
     "measurement_scope": "one formal release binary,whole runtime includingfinalization;latercopy-metadatafixesseparatelytestedwithoutanother50mperformancepass",

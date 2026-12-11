@@ -1,4 +1,4 @@
-table inet terrasync_hdfs {
+table inet deepsync_hdfs {
  chain output {
   type filter hook output priority filter; policy accept;
   ip daddr { 127.0.0.160, 127.0.0.162 } tcp dport 8020 meta skuid != 1000 reject

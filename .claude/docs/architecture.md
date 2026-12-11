@@ -51,7 +51,7 @@ CLI 和 GUI 调用同一 `scan(ScanRequest)`。启用 ClickHouse 时首次全量
 
 `EntryStatistics` 由纯任务契约定义，`ObservedView` 借用原生观察和选中版本并使用 typed kind；数据库只在 SQL 边界生成私有行投影。公共统计的 `other_entry_count` 保存其余类型，完整扫描和增量变化总数均包含它们；特殊文件的细分类别由扫描快照提供。数据库事件汇总保留全部条目，并明确返回普通文件标记，最终化事件和恢复后的统计校准使用同一分类规则。数据模型与接口按 [开发规范](../../docs/development.md) 中的首次开发阶段约定维护。
 
-扫描是否可续扫由首次运行的 `--resume` 或 GUI `scan_resume` 明确选择；不由启用数据库自动推断。可续扫使用 Blocks，普通扫描使用 Unordered。Blocks 的 periodic/final checkpoint 都只出现在完整目录块边界；平铺大目录即使超过60秒也不推进检查点。已经交付但未被 checkpoint 确认的完整块与部分块同属未确认尾部，恢复时一并回退，不按已看到的 Complete 事件自行推进。data-mover 在旧 attempt 结束后有序发出 `Resumed`，携带实际选择的 opaque checkpoint；TerraSync 校验其与已确认统计一致，只回退扫描计数及可重放事件计数，异常累计、当前恢复状态、诊断发件箱及 ACK 不回退。Unordered 的闪断恢复从根重新扫描，先清本 attempt 的扫描贡献。
+扫描是否可续扫由首次运行的 `--resume` 或 GUI `scan_resume` 明确选择；不由启用数据库自动推断。可续扫使用 Blocks，普通扫描使用 Unordered。Blocks 的 periodic/final checkpoint 都只出现在完整目录块边界；平铺大目录即使超过60秒也不推进检查点。已经交付但未被 checkpoint 确认的完整块与部分块同属未确认尾部，恢复时一并回退，不按已看到的 Complete 事件自行推进。data-mover 在旧 attempt 结束后有序发出 `Resumed`，携带实际选择的 opaque checkpoint；DeepSync 校验其与已确认统计一致，只回退扫描计数及可重放事件计数，异常累计、当前恢复状态、诊断发件箱及 ACK 不回退。Unordered 的闪断恢复从根重新扫描，先清本 attempt 的扫描贡献。
 
 `scan::progress` 只保存完成前缀和活跃目录的实际贡献：Blocks 至多一个活跃目录，Unordered 受 SDK 的并发窗口约束。没有逐条或逐目录历史账本，也不使用 SQLite、本地文件或其它本地磁盘暂存。完整统计及游标由 ClickHouse manifest 持久化。目录剪枝不补扫，不计入 scanned/filtered/retained。
 

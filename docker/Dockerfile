@@ -1,5 +1,5 @@
-# 构建命令：docker build -t lenovonetap.io/terrasync:latest -f docker/Dockerfile .
-# 运行命令：docker run --rm lenovonetap.io/terrasync:latest [子命令和参数]
+# 构建命令：docker build -t lenovonetap.io/deepsync:latest -f docker/Dockerfile .
+# 运行命令：docker run --rm lenovonetap.io/deepsync:latest [子命令和参数]
 #
 # 设计目标：单机百万级 IOPS。使用 glibc（非 musl）+ mimalloc 以获得最佳分配器性能，
 # 运行时用 distroless/cc 保持镜像最小化且无 shell 攻击面。
@@ -23,15 +23,15 @@ COPY . .
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/app/target \
     cargo build --release \
-    && cp target/release/terrasync /usr/local/bin/terrasync
+    && cp target/release/deepsync /usr/local/bin/deepsync
 
 #####################################################################
 ## 第二阶段：distroless 运行时（含 glibc + CA + tzdata，已预置 nonroot 用户）
 #####################################################################
 FROM gcr.io/distroless/cc-debian12:nonroot
 
-COPY --from=builder /usr/local/bin/terrasync /usr/local/bin/terrasync
+COPY --from=builder /usr/local/bin/deepsync /usr/local/bin/deepsync
 
 USER nonroot:nonroot
 WORKDIR /app
-ENTRYPOINT ["/usr/local/bin/terrasync"]
+ENTRYPOINT ["/usr/local/bin/deepsync"]

@@ -11,7 +11,7 @@
       "kind": "cli",
       "case_count": 8,
       "passed": true,
-      "report": "/work/terrasync-db-refactor-evidence/release-db-refactor-merge-final-point-20261106-150136/report.json",
+      "report": "/work/deepsync-db-refactor-evidence/release-db-refactor-merge-final-point-20261106-150136/report.json",
       "report_sha256": "953022a288fec9074d5a7b7089dae619356f5351ef9f37b5cf1e5ad780fba75d",
       "cli_sha256": "9f0c14a70d76ac98aa3c9634cca40cd78e851dc9b243dc491cd2cfcaa3b4f39f",
       "cleanup_passed": true
@@ -21,7 +21,7 @@
       "kind": "cli",
       "case_count": 17,
       "passed": true,
-      "report": "/work/terrasync-db-refactor-evidence/release-db-refactor-merge-final-markers-20261106-150156/report.json",
+      "report": "/work/deepsync-db-refactor-evidence/release-db-refactor-merge-final-markers-20261106-150156/report.json",
       "report_sha256": "6fedd1beae593ff74a3b0db57c784a906782f3511b53d83c75506c16e30a069e",
       "cli_sha256": "9f0c14a70d76ac98aa3c9634cca40cd78e851dc9b243dc491cd2cfcaa3b4f39f",
       "cleanup_passed": true
@@ -31,7 +31,7 @@
       "kind": "cli",
       "case_count": 14,
       "passed": true,
-      "report": "/work/terrasync-db-refactor-evidence/release-db-refactor-merge-final-ordered-20261106-150302/report.json",
+      "report": "/work/deepsync-db-refactor-evidence/release-db-refactor-merge-final-ordered-20261106-150302/report.json",
       "report_sha256": "e0fc541ed9615b7b28f08b02eea673f182a5b03e0a8dcb4ddfb29c66471caeb7",
       "cli_sha256": "9f0c14a70d76ac98aa3c9634cca40cd78e851dc9b243dc491cd2cfcaa3b4f39f",
       "cleanup_passed": true
@@ -41,7 +41,7 @@
       "kind": "cli",
       "case_count": 8,
       "passed": true,
-      "report": "/work/terrasync-db-refactor-evidence/release-db-refactor-merge-final-tar-guards-20261106-150417/report.json",
+      "report": "/work/deepsync-db-refactor-evidence/release-db-refactor-merge-final-tar-guards-20261106-150417/report.json",
       "report_sha256": "90c84ca1aac89fe0429f72f0d9ea623a4140e718cb37bd8d08154dab082d3f62",
       "cli_sha256": "9f0c14a70d76ac98aa3c9634cca40cd78e851dc9b243dc491cd2cfcaa3b4f39f",
       "cleanup_passed": true
@@ -51,7 +51,7 @@
       "kind": "cli",
       "case_count": 2,
       "passed": true,
-      "report": "/work/terrasync-db-refactor-evidence/release-db-refactor-merge-final-tar-manifest-20261106-150519/report.json",
+      "report": "/work/deepsync-db-refactor-evidence/release-db-refactor-merge-final-tar-manifest-20261106-150519/report.json",
       "report_sha256": "1340d5680d3e7935cce2e35f00810de555c4fb3437bbc8d3ffc537b8a6b78562",
       "cli_sha256": "9f0c14a70d76ac98aa3c9634cca40cd78e851dc9b243dc491cd2cfcaa3b4f39f",
       "cleanup_passed": true
@@ -61,7 +61,7 @@
       "kind": "cli",
       "case_count": 3,
       "passed": true,
-      "report": "/work/terrasync-db-refactor-evidence/release-db-refactor-merge-final-basis-20261106-150530/report.json",
+      "report": "/work/deepsync-db-refactor-evidence/release-db-refactor-merge-final-basis-20261106-150530/report.json",
       "report_sha256": "2df01a479ce5c4086734399cc39216b8e48534894109de4a2b6f5a9b36f5f02a",
       "cli_sha256": "9f0c14a70d76ac98aa3c9634cca40cd78e851dc9b243dc491cd2cfcaa3b4f39f",
       "cleanup_passed": true
@@ -71,7 +71,7 @@
       "kind": "cli",
       "case_count": 2,
       "passed": true,
-      "report": "/work/terrasync-db-refactor-evidence/release-db-refactor-merge-final-checkpoint-source-cut-20261106-150547/report.json",
+      "report": "/work/deepsync-db-refactor-evidence/release-db-refactor-merge-final-checkpoint-source-cut-20261106-150547/report.json",
       "report_sha256": "6cbf67ca227859dec09a73137c1dd2cf81da5eec794bdd0bb5b0f4be1e02447a",
       "cli_sha256": "9f0c14a70d76ac98aa3c9634cca40cd78e851dc9b243dc491cd2cfcaa3b4f39f",
       "cleanup_passed": true
@@ -81,7 +81,7 @@
       "kind": "cli",
       "case_count": 1,
       "passed": true,
-      "report": "/work/terrasync-db-refactor-evidence/release-db-refactor-merge-final-publish-denial-20261106-150606/report.json",
+      "report": "/work/deepsync-db-refactor-evidence/release-db-refactor-merge-final-publish-denial-20261106-150606/report.json",
       "report_sha256": "a7a17b59949f8ef1efbbc0797c65dcf72e6a0226cd33c6a77f8990fd8ff5ece6",
       "cli_sha256": "9f0c14a70d76ac98aa3c9634cca40cd78e851dc9b243dc491cd2cfcaa3b4f39f",
       "cleanup_passed": true
@@ -91,7 +91,7 @@
       "kind": "cli",
       "case_count": 8,
       "passed": true,
-      "report": "/work/terrasync-db-refactor-evidence/release-db-refactor-merge-final-qos-20261106-150617/report.json",
+      "report": "/work/deepsync-db-refactor-evidence/release-db-refactor-merge-final-qos-20261106-150617/report.json",
       "report_sha256": "972c979877d1fc33e596ece10683d05d46abf2f26ed91b48e4db7988d34507f8",
       "cli_sha256": "9f0c14a70d76ac98aa3c9634cca40cd78e851dc9b243dc491cd2cfcaa3b4f39f",
       "cleanup_passed": true
@@ -101,7 +101,7 @@
       "kind": "cli",
       "case_count": 2,
       "passed": true,
-      "report": "/work/terrasync-db-refactor-evidence/release-db-refactor-merge-final-rm-denial-20261106-150645/report.json",
+      "report": "/work/deepsync-db-refactor-evidence/release-db-refactor-merge-final-rm-denial-20261106-150645/report.json",
       "report_sha256": "f92a34671c65fc4cb319a828d806e5f0a186405e858019fde03225a191a8d008",
       "cli_sha256": "9f0c14a70d76ac98aa3c9634cca40cd78e851dc9b243dc491cd2cfcaa3b4f39f",
       "cleanup_passed": true
@@ -111,7 +111,7 @@
       "kind": "cli",
       "case_count": 4,
       "passed": true,
-      "report": "/work/terrasync-db-refactor-evidence/release-db-refactor-merge-final-target-lost-ack-20261106-150655/report.json",
+      "report": "/work/deepsync-db-refactor-evidence/release-db-refactor-merge-final-target-lost-ack-20261106-150655/report.json",
       "report_sha256": "638b0dabfc05714207163d8c8adda13452eb20190120e292bc6c5ca1d3bf4173",
       "cli_sha256": "9f0c14a70d76ac98aa3c9634cca40cd78e851dc9b243dc491cd2cfcaa3b4f39f",
       "cleanup_passed": true
@@ -121,7 +121,7 @@
       "kind": "cli",
       "case_count": 18,
       "passed": true,
-      "report": "/work/terrasync-db-refactor-evidence/release-db-refactor-merge-final-hdfs-complete-single-20261106-150553/report.json",
+      "report": "/work/deepsync-db-refactor-evidence/release-db-refactor-merge-final-hdfs-complete-single-20261106-150553/report.json",
       "report_sha256": "17b6d0a72a6e7c1d90891f09637ff7b1142f50b86b96532df95f43f281f927e3",
       "cli_sha256": "9f0c14a70d76ac98aa3c9634cca40cd78e851dc9b243dc491cd2cfcaa3b4f39f",
       "cleanup_passed": true
@@ -131,7 +131,7 @@
       "kind": "cli",
       "case_count": 18,
       "passed": true,
-      "report": "/work/terrasync-db-refactor-evidence/release-db-refactor-merge-final-hdfs-complete-cluster-20261106-150609/report.json",
+      "report": "/work/deepsync-db-refactor-evidence/release-db-refactor-merge-final-hdfs-complete-cluster-20261106-150609/report.json",
       "report_sha256": "5630ba51ea9e70be1f4383e1d08d946f547f9fa7a6ba6b655860cd80ca0c139d",
       "cli_sha256": "9f0c14a70d76ac98aa3c9634cca40cd78e851dc9b243dc491cd2cfcaa3b4f39f",
       "cleanup_passed": true
@@ -141,7 +141,7 @@
       "kind": "scan_api_ack_loss",
       "case_count": 8,
       "passed": true,
-      "report": "/work/terrasync-db-refactor-evidence/release-db-refactor-merge-final-ack-data-20261106-150353/report.json",
+      "report": "/work/deepsync-db-refactor-evidence/release-db-refactor-merge-final-ack-data-20261106-150353/report.json",
       "report_sha256": "5925c33809d3761cb4d2451a6946d8f1559f521a34593948f4587ff4ccc1883b",
       "cli_sha256": "9f0c14a70d76ac98aa3c9634cca40cd78e851dc9b243dc491cd2cfcaa3b4f39f",
       "cleanup_passed": true,
@@ -242,7 +242,7 @@
       "kind": "scan_api_ack_loss",
       "case_count": 8,
       "passed": true,
-      "report": "/work/terrasync-db-refactor-evidence/release-db-refactor-merge-final-ack-v3-state-20261106-151044/report.json",
+      "report": "/work/deepsync-db-refactor-evidence/release-db-refactor-merge-final-ack-v3-state-20261106-151044/report.json",
       "report_sha256": "7665b2c96c4998c294a5fbef385d3b184eb5f97ff50df687b7ace3bb127b4aed",
       "cli_sha256": "9f0c14a70d76ac98aa3c9634cca40cd78e851dc9b243dc491cd2cfcaa3b4f39f",
       "cleanup_passed": true,
@@ -407,7 +407,7 @@
       "kind": "scan_api_ack_loss",
       "case_count": 8,
       "passed": true,
-      "report": "/work/terrasync-db-refactor-evidence/release-db-refactor-merge-final-ack-v5-manifest-20261106-151950/report.json",
+      "report": "/work/deepsync-db-refactor-evidence/release-db-refactor-merge-final-ack-v5-manifest-20261106-151950/report.json",
       "report_sha256": "d5b1e63bd51b5cba343f26432d6fcca32606e535c77b21ffb4b30e631f5b2e21",
       "cli_sha256": "9f0c14a70d76ac98aa3c9634cca40cd78e851dc9b243dc491cd2cfcaa3b4f39f",
       "cleanup_passed": true,
@@ -580,7 +580,7 @@
       "kind": "scan_api_ack_loss",
       "case_count": 1,
       "passed": true,
-      "report": "/work/terrasync-db-refactor-evidence/release-db-refactor-merge-final-ack-initialization-v2-20261106-150724/report.json",
+      "report": "/work/deepsync-db-refactor-evidence/release-db-refactor-merge-final-ack-initialization-v2-20261106-150724/report.json",
       "report_sha256": "c9ab1faacba64f4d45c690d226e533294973a1d1c8743f379c9647efc7572765",
       "cli_sha256": "9f0c14a70d76ac98aa3c9634cca40cd78e851dc9b243dc491cd2cfcaa3b4f39f",
       "cleanup_passed": true,
@@ -619,7 +619,7 @@
     {
       "suite": "single-baseline",
       "case_count": 2,
-      "report": "/tmp/terrasync-db-refactor-real-ddl-window-v1-single-baseline.json",
+      "report": "/tmp/deepsync-db-refactor-real-ddl-window-v1-single-baseline.json",
       "report_sha256": "cb7728f7db6213af12f3e0bbfe756bd691b44cc8b859b85a906ff9627a4bd22e",
       "passed": true,
       "cleanup_passed": true
@@ -627,7 +627,7 @@
     {
       "suite": "single",
       "case_count": 44,
-      "report": "/tmp/terrasync-db-refactor-real-ddl-window-v1-single.json",
+      "report": "/tmp/deepsync-db-refactor-real-ddl-window-v1-single.json",
       "report_sha256": "1b846a8e37b9e53f5d4d982382eda96e943a87270ee272dc3f78a89ffa9bd32a",
       "passed": true,
       "cleanup_passed": true
@@ -635,7 +635,7 @@
     {
       "suite": "cluster-fresh",
       "case_count": 1,
-      "report": "/tmp/terrasync-db-refactor-real-ddl-window-v1-cluster-fresh.json",
+      "report": "/tmp/deepsync-db-refactor-real-ddl-window-v1-cluster-fresh.json",
       "report_sha256": "b52640a3f2e3695e3e60e3c84f425095b090a437ed48307a7fda53fabafefc07",
       "passed": true,
       "cleanup_passed": true
@@ -643,7 +643,7 @@
     {
       "suite": "single-cuts",
       "case_count": 3,
-      "report": "/tmp/terrasync-db-refactor-real-ddl-window-v1-single-cuts.json",
+      "report": "/tmp/deepsync-db-refactor-real-ddl-window-v1-single-cuts.json",
       "report_sha256": "383e768b52a06dd415d8d8ca07ce843f400cb3c601e30bcf7d78b2535df24c2d",
       "passed": true,
       "cleanup_passed": true
@@ -651,7 +651,7 @@
     {
       "suite": "single-catalogue",
       "case_count": 11,
-      "report": "/tmp/terrasync-db-refactor-real-ddl-window-v1-single-catalogue.json",
+      "report": "/tmp/deepsync-db-refactor-real-ddl-window-v1-single-catalogue.json",
       "report_sha256": "5c14cc1abc3bbc2b66847ba8d53f11adeb0e4f70f0ab111a02111127e8a89b5b",
       "passed": true,
       "cleanup_passed": true
@@ -659,7 +659,7 @@
     {
       "suite": "cluster-catalogue",
       "case_count": 12,
-      "report": "/tmp/terrasync-db-refactor-real-ddl-window-v1-cluster-catalogue.json",
+      "report": "/tmp/deepsync-db-refactor-real-ddl-window-v1-cluster-catalogue.json",
       "report_sha256": "6b84ee595d4d9e930f9c05b3db6ddb9e6cb6793e39a4e60de03c56e8a749660d",
       "passed": true,
       "cleanup_passed": true
@@ -667,7 +667,7 @@
     {
       "suite": "cluster-cuts",
       "case_count": 3,
-      "report": "/tmp/terrasync-db-refactor-real-ddl-window-v1-cluster-cuts.json",
+      "report": "/tmp/deepsync-db-refactor-real-ddl-window-v1-cluster-cuts.json",
       "report_sha256": "6e171319b51f6588c7d4aa388424b561efd18d119f52e878beb4fadca5f13662",
       "passed": true,
       "cleanup_passed": true

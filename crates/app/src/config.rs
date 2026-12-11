@@ -95,7 +95,7 @@ pub struct ConsumerConfig {
     pub job_dir: String,
     pub db_config: DatabaseConfig,
     pub console_config: ConsoleConfig,
-    /// 进度回调 URL（由环境变量 `TERRASYNC_PROGRESS_CALLBACK_URL` 拼接而成）
+    /// 进度回调 URL（由环境变量 `DEEPSYNC_PROGRESS_CALLBACK_URL` 拼接而成）
     /// 当 web 层启动任务时设置，CLI 模式下为 None
     pub progress_callback_url: Option<CallbackEndpoint>,
 }
@@ -259,12 +259,12 @@ mod redaction_tests {
 
     #[test]
     fn command_line_redacts_storage_credentials_and_preserves_other_arguments() {
-        let command = "terrasync sync /src s3://access:secret@bucket.host:9000/prefix --delete-target";
+        let command = "deepsync sync /src s3://access:secret@bucket.host:9000/prefix --delete-target";
         let redacted = redact_command_line(command);
 
         assert_eq!(
             redacted,
-            "terrasync sync /src s3://***:***@bucket.host:9000/prefix --delete-target"
+            "deepsync sync /src s3://***:***@bucket.host:9000/prefix --delete-target"
         );
         assert!(!redacted.contains("access"));
         assert!(!redacted.contains("secret"));
@@ -272,14 +272,14 @@ mod redaction_tests {
 
     #[test]
     fn command_line_preserves_urls_without_userinfo_and_local_paths() {
-        let command = "terrasync sync /src nfs://server:2049/export:/prefix";
+        let command = "deepsync sync /src nfs://server:2049/export:/prefix";
         assert_eq!(redact_command_line(command), command);
     }
 
     #[test]
     fn command_line_redacts_username_even_without_password() {
-        let redacted = redact_command_line("terrasync sync /src s3://access@bucket.host/prefix");
-        assert_eq!(redacted, "terrasync sync /src s3://***:***@bucket.host/prefix");
+        let redacted = redact_command_line("deepsync sync /src s3://access@bucket.host/prefix");
+        assert_eq!(redacted, "deepsync sync /src s3://***:***@bucket.host/prefix");
         assert!(!redacted.contains("access"));
     }
 }

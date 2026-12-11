@@ -2,7 +2,7 @@
 name = "licensing"
 version = "1.0.0"
 edition = "2024"
-description = "License generation, activation, and verification for terrasync"
+description = "License generation, activation, and verification for deepsync"
 
 [features]
 default = []

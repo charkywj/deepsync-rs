@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="TerraSync 全量迁移优化方案：保留或删除源端时的目录元数据、扫描计划、多版本顺序、故障恢复、校验与统计契约。">
-  <title>全量迁移优化方案 · TerraSync</title>
+  <meta name="description" content="DeepSync 全量迁移优化方案：保留或删除源端时的目录元数据、扫描计划、多版本顺序、故障恢复、校验与统计契约。">
+  <title>全量迁移优化方案 · DeepSync</title>
   <style>
     :root {
       color-scheme: light;
@@ -154,7 +154,7 @@
   <a class="skip" href="#main">跳到正文</a>
   <div class="layout">
     <aside class="sidebar" aria-label="文档导航">
-      <div class="brand">TERRASYNC / DESIGN</div>
+      <div class="brand">DEEPSYNC / DESIGN</div>
       <h2>全量迁移优化方案</h2>
       <p>设计建议 · 更新于 2026-11-16</p>
       <nav aria-label="目录">
@@ -1042,7 +1042,7 @@ pub struct PurgeFailure {
           <p>首次现场准备因 VM104 执行 I/O 错误而失败，原失败保留；经人工授权快照、ext4 修复和恢复检查后，正式五套产品矩阵共 52 轮按各自原契约通过：源根 ACL 拒绝 10 轮、根取消 10 轮、子目录取消 10 轮、目录权限 10 轮、提前清理窗口 12 轮。两套根场景逐轮有根原值、最终报告与 base 读取，失败保源、目标数据正确，恢复后完成清理。目录取消的原观察器退出码 2／complete=false 保留：两个成功保源基线轮原本不查询 base，计数未验证；故障及恢复各轮均实际读取 base 为 0。权限套件同类两项未查询计数也明确未验证，不补热路径查询、不改写原结果。</p>
           <p>最初无数据库全量样本 0.430→0.530 秒（+23.26%）的失败证据完整保留。追加线程跟踪证实进度轮询确有约 5–100 毫秒的同步回收等待，但不认定其解释全部原回归。完成独立唤醒修复后，以新固定程序重新进行四场景各 ABBAABBAABBA，共 48 次测量及 24 次增量准备：全量删源 4.995→4.940 秒（−1.10%）、无变更增量 1.785→1.670 秒（−6.44%）、30 项 mode 增量 2.005→1.865 秒（−6.98%）、无数据库全量 0.430→0.430 秒（0.00%），均满足各自 5%／10% 门槛。峰值 RSS 中位数变化分别 +1.61%、−2.02%、−0.77%、+1.10%，最高 252.73 MiB；不构成普遍约 200 MiB、release、大规模或持续增长验收。</p>
           <p>Native 69a5ce8 的 NFS v3／v4.1 根契约完成 8 组 16 个真实故障案例：两协议的 mode 闪断、断连、静默超时、取消、丢确认，owner／time 取消，以及 v4.1 ACL 写入／读回取消。各组实际 RPC 命中、显式恢复、服务端内容及属性核验、全进程组收束与独占前缀清理均有原始证据。取消断言小于 1 秒，保留 Cancelled／Unknown 和未确认写结果；静默检测约 v3 5 秒、v4.1 15 秒，不是识别后的统一 3 秒恢复证明。ACL 独立证据仅含 uid／gid／mode 和 access／default POSIX xattr 存在性及原值，两者在夹具中均缺失；不外推为完整 NFSv4 ACE 认证。</p>
-          <p>最终程序 SHA-256 为 <code>1e5132d820b7a11add879c4806a66221bdc5227e5b1b225677d4757c5467edc1</code>。正式产品矩阵有实际前后 559 文件清单，Native 有 1189 文件清单；较早软件／性能阶段采用原始完整快照、修复清单和当前全量比对组成的证据链，明确不是事后伪造测试前完整快照。原始日志、样本、故障入口、程序及未覆盖范围见<a href="../../tests/lab/README.md">实验室说明</a>，保存在开发机 <code>/root/.cache/terrasync-validation-20261116/</code>。本批根元数据功能通过约定范围；无数据库全部子目录有界收尾、全部 entry 异步清理、统一阶段统计与共享故障／迟到写入控制仍待推进，整体方案未完成。</p></div>
+          <p>最终程序 SHA-256 为 <code>1e5132d820b7a11add879c4806a66221bdc5227e5b1b225677d4757c5467edc1</code>。正式产品矩阵有实际前后 559 文件清单，Native 有 1189 文件清单；较早软件／性能阶段采用原始完整快照、修复清单和当前全量比对组成的证据链，明确不是事后伪造测试前完整快照。原始日志、样本、故障入口、程序及未覆盖范围见<a href="../../tests/lab/README.md">实验室说明</a>，保存在开发机 <code>/root/.cache/deepsync-validation-20261116/</code>。本批根元数据功能通过约定范围；无数据库全部子目录有界收尾、全部 entry 异步清理、统一阶段统计与共享故障／迟到写入控制仍待推进，整体方案未完成。</p></div>
       </section>
 
       <section id="acceptance">
@@ -1117,7 +1117,7 @@ pub struct PurgeFailure {
           <li><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/DeletingObjectVersions.html">Amazon S3 · 删除对象版本</a>：delete marker 与指定版本永久删除的区别。</li>
         </ol>
       </section>
-      <footer>TerraSync · 全量迁移优化方案 · 更新于 2026-11-16 · 历史 /tmp 原始证据已不可用；当前实施结论以独立复验为准</footer>
+      <footer>DeepSync · 全量迁移优化方案 · 更新于 2026-11-16 · 历史 /tmp 原始证据已不可用；当前实施结论以独立复验为准</footer>
     </main>
   </div>
 </body>

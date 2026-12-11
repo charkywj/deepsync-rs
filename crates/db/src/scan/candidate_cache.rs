@@ -104,7 +104,7 @@ macro_rules! metadata_hash {
         impl ScanMetadataHash for $record {
             fn scan_metadata_hash(&self) -> String {
                 let mut hash = Hasher::new();
-                hash.update(b"terrasync scan event metadata v1\0");
+                hash.update(b"deepsync scan event metadata v1\0");
                 // 仅排除 current_state；命中后必须使用当前基线的代次。
                 self.name.hash_field(&mut hash);
                 self.relative_path.hash_field(&mut hash);

@@ -137,7 +137,7 @@ pub(crate) fn records(events: &[DiagnosticEvent]) -> Result<Vec<NotificationReco
 pub(crate) fn batch(rows: &[NotificationRecord]) -> Result<DiagnosticBatch> {
     let mut events = Vec::with_capacity(rows.len());
     let mut identity = blake3::Hasher::new();
-    identity.update(b"terrasync/diagnostic-page/v1\0");
+    identity.update(b"deepsync/diagnostic-page/v1\0");
     for row in rows {
         let event: DiagnosticEvent = serde_json::from_str(row.payload_json())?;
         if !event.is_bounded()

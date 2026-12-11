@@ -38,7 +38,7 @@ pub async fn start_web_server(host: &str, port: u16) -> Result<()> {
     // 通知 task_runner 进度回调基础 URL（仅 web 层持有，不污染 app crate）
     set_progress_callback_base_url(format!("http://127.0.0.1:{port}/api/v1"));
 
-    info!("TerraSync Web GUI listening on http://{}", addr);
+    info!("DeepSync Web GUI listening on http://{}", addr);
     info!("Press Ctrl+C to stop the server");
 
     axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())

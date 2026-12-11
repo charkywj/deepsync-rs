@@ -1,6 +1,6 @@
 # disktree 数据分析 GUI 复刻记录
 
-日期：2026-10-31。目标：复刻 disktree 的目录探索、面积指标、修改年龄着色和标记复核交互，同时遵循 TerraSync 当前 Vue / Naive UI / Tailwind 的蓝色、灰白卡片和表格体系。
+日期：2026-10-31。目标：复刻 disktree 的目录探索、面积指标、修改年龄着色和标记复核交互，同时遵循 DeepSync 当前 Vue / Naive UI / Tailwind 的蓝色、灰白卡片和表格体系。
 
 ## 证据与边界
 
@@ -9,12 +9,12 @@
 | REA `inspect_artifact`：`ev_fae04f51dd232c89f51ba6553bb9c3517d230e7b06da9db8ef91ecd673852ee2` | disktree v0.11.0 macOS 发布 ZIP 内含原生 Mach-O 程序、应用图标与配置，未发现可直接复用的 Web 页面资源 | 静态发布包清单，不证明 GUI 运行行为 |
 | REA `capture_process_scenario`：`ev_f40e8e258cc11099f1a7178062ebd36460d906e9a92966f8108659239933bfdf` | 实际运行 Linux 发布程序 `--help`，退出码 0；确认 treemap、文件数模式、目录层级，以及选择、进入和复核的操作说明 | 只执行 CLI 帮助，没有宣称运行过原程序的桌面交互 |
 | [官方截图](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/assets/screenshot.png)与[此前源码调研](2026-10-31-disktree-analysis.md) | 左侧大面积树图、右侧选择详情和标记、上方导航与模式；Age 面积仍表示容量 | 截图与静态代码证据 |
-| REA `inspect_web_page`：`ev_673d170a9829690bc6d3c32dd49f6e5224944eb9272a0563a32b28d089c62ba2` | 观测实现后的 TerraSync 分析页面、可访问性结构与页面状态 | Headless Chrome，回环地址，使用明确的测试 API fixture |
+| REA `inspect_web_page`：`ev_673d170a9829690bc6d3c32dd49f6e5224944eb9272a0563a32b28d089c62ba2` | 观测实现后的 DeepSync 分析页面、可访问性结构与页面状态 | Headless Chrome，回环地址，使用明确的测试 API fixture |
 | REA `capture_web_screenshot`：`ev_26b12b7d32cebc1e3bda1c015f47421cc4b6f4f209162cd76fd0fd41ca770231` | 捕获下方界面截图 | 仅当前可见视口，不是生产扫描结果 |
 
 macOS 发布 ZIP SHA-256：`16ddba6c3d983651cb6389d1c7fd6a070ba443aafcf03c2bc857e35e73b43f4d`。实际执行的 Linux 程序 SHA-256：`9abea1be419d923981d007ff2231a6f9b894ab63263054d223c9be219f9b120b`。下载后均核对发布方校验文件。
 
-完整 REA 证据记录保存在本次工作环境的 `/work/terrasync-gui-validation/`。这次交付是依据上述证据进行的 Web 交互重建，不声明桌面程序与 Web 版本的全局行为等价。
+完整 REA 证据记录保存在本次工作环境的 `/work/deepsync-gui-validation/`。这次交付是依据上述证据进行的 Web 交互重建，不声明桌面程序与 Web 版本的全局行为等价。
 
 ## 实现结果
 
@@ -65,13 +65,13 @@ macOS 发布 ZIP SHA-256：`16ddba6c3d983651cb6389d1c7fd6a070ba443aafcf03c2bc857
 
 修正后增加独立导航、扫描结果选择页和明确空态，并在完成扫描的端点详情直接挂载目录探索组件。保留用户已经完成的 ClickHouse 配置，不自动修改配置或重新扫描。
 
-验证更新：137 项前端单元测试、19 项相关浏览器测试与生产构建通过。另在实际 `8080` 服务上运行 `/work/terrasync-gui-validation/visibility-check.mjs`，从默认页面点击全局菜单进入真实扫描树图，结果为 PASS；真实扫描为 374,053 个文件、182,348,305,308 逻辑字节。新增回归覆盖普通导航路径，避免仅验证已知深链接而遗漏功能可见性。
+验证更新：137 项前端单元测试、19 项相关浏览器测试与生产构建通过。另在实际 `8080` 服务上运行 `/work/deepsync-gui-validation/visibility-check.mjs`，从默认页面点击全局菜单进入真实扫描树图，结果为 PASS；真实扫描为 374,053 个文件、182,348,305,308 逻辑字节。新增回归覆盖普通导航路径，避免仅验证已知深链接而遗漏功能可见性。
 
 ## 界面截图
 
 截图来自 REA 对重建页面的真实浏览器捕获，数据为测试 fixture。SHA-256：`6515bb256b9ffd9ffdf2394d2895b14bab71f1a3c01e91523c2085a6374655b9`。
 
-![TerraSync 存储数据分析界面](assets/terrasync-storage-analysis.png)
+![DeepSync 存储数据分析界面](assets/deepsync-storage-analysis.png)
 
 ## 树图视觉改版
 
@@ -79,4 +79,4 @@ macOS 发布 ZIP SHA-256：`16ddba6c3d983651cb6389d1c7fd6a070ba443aafcf03c2bc857
 
 默认提供两层真实目录预览，并允许切换单层。最多额外读取 6 个占比至少 2% 的目录，每个目录最多 32 个主要条目及汇总桶；只在快照身份、路径、文件数和逻辑容量均一致时采用预览，失败或不一致时继续显示原父级。未合成虚构子区块，也未改变面积权重。
 
-新增验证覆盖预览预算、失败回退、快照一致性、年龄未知值、文字对比度和层级切换保留标记。实际服务上的 `/work/terrasync-gui-validation/redesign-check.mjs` 验证了现有扫描的两层预览、年龄模式与浏览器无异常。新版实际截图保存在 `/work/terrasync-gui-validation/storage-analysis-redesign.png`；上方 REA 截图保留为初始实现证据。
+新增验证覆盖预览预算、失败回退、快照一致性、年龄未知值、文字对比度和层级切换保留标记。实际服务上的 `/work/deepsync-gui-validation/redesign-check.mjs` 验证了现有扫描的两层预览、年龄模式与浏览器无异常。新版实际截图保存在 `/work/deepsync-gui-validation/storage-analysis-redesign.png`；上方 REA 截图保留为初始实现证据。

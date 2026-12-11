@@ -177,7 +177,7 @@ impl ClusterScanStore {
         let cluster = identifier(&self.cluster)?;
         let database = identifier(&self.database)?;
         let local = format!("{name}_local");
-        let path = format!("/clickhouse/terrasync/{}/{local}/{{shard}}", self.database);
+        let path = format!("/clickhouse/deepsync/{}/{local}/{{shard}}", self.database);
         let sql = format!(
             "CREATE TABLE IF NOT EXISTS {database}.{local} ON CLUSTER {cluster} ({columns}) ENGINE = {engine}('{path}', '{{replica}}') PARTITION BY {partition} ORDER BY {order} SETTINGS allow_nullable_key=1,replicated_deduplication_window=10000"
         );
@@ -205,7 +205,7 @@ impl ClusterScanStore {
                 .all(|name| columns.iter().any(|column| column == name))
         {
             return Err(DatabaseError::ConfigError(
-                "ClickHouse base table belongs to an incompatible schema; use a dedicated TerraSync database".into(),
+                "ClickHouse base table belongs to an incompatible schema; use a dedicated DeepSync database".into(),
             ));
         }
 
@@ -266,7 +266,7 @@ impl ClusterScanStore {
         let database = identifier(&self.database)?;
         let local = format!("{name}_local");
         let deleted = if tombstones { ",is_deleted" } else { "" };
-        let path = format!("/clickhouse/terrasync/{}/{local}/{{shard}}", self.database);
+        let path = format!("/clickhouse/deepsync/{}/{local}/{{shard}}", self.database);
         self.client.query(&format!("CREATE TABLE IF NOT EXISTS {database}.{local} ON CLUSTER {cluster} ({columns}) ENGINE = ReplicatedReplacingMergeTree('{path}','{{replica}}',ver{deleted}) PARTITION BY {partition} ORDER BY {order} SETTINGS allow_nullable_key=1")).execute_scan().await?;
         self.client.query(&format!("CREATE TABLE IF NOT EXISTS {database}.{name} ON CLUSTER {cluster} AS {database}.{local} ENGINE = Distributed({cluster},{database},{local},cityHash64(job_id))")).execute_scan().await?;
         Ok(())
@@ -276,7 +276,7 @@ impl ClusterScanStore {
         let columns = "job_id String,id UInt8,schema_version UInt8,version UInt64,request_key String,generation UInt8,incremental Bool,phase UInt8,event_time Int64,observed_entries UInt64,checkpoint Array(UInt8),statistics String DEFAULT '',baseline_snapshot String DEFAULT '',checkpoint_snapshot String DEFAULT ''";
         let cluster = identifier(&self.cluster)?;
         let database = identifier(&self.database)?;
-        let path = format!("/clickhouse/terrasync/{}/scan_resume_local/{{shard}}", self.database);
+        let path = format!("/clickhouse/deepsync/{}/scan_resume_local/{{shard}}", self.database);
         self.client.query(&format!("CREATE TABLE IF NOT EXISTS {database}.scan_resume_local ON CLUSTER {cluster} ({columns}) ENGINE = ReplicatedReplacingMergeTree('{path}','{{replica}}',version) PARTITION BY job_id ORDER BY job_id")).execute_scan().await?;
         self.client.query(&format!("CREATE TABLE IF NOT EXISTS {database}.scan_resume ON CLUSTER {cluster} AS {database}.scan_resume_local ENGINE = Distributed({cluster},{database},scan_resume_local,cityHash64(job_id))")).execute_scan().await?;
         Ok(())

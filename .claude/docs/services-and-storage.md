@@ -97,7 +97,7 @@ self-hosted GitHub Actions runner 的服务环境注入，禁止提交到仓库�
 | `LAB_HDFS_ADMIN_USER` | 真实门禁使用的 Kerberos principal |
 | `LAB_HDFS_CONFIG_DIR` | `core-site.xml`/`hdfs-site.xml` 目录 |
 | `LAB_HDFS_KEYTAB` | runner 上预置的 keytab（禁止提交） |
-| `TERRASYNC_BINARY` / `TERRASYNC_CONFIG` | 二进制和配置文件路径 |
+| `DEEPSYNC_BINARY` / `DEEPSYNC_CONFIG` | 二进制和配置文件路径 |
 
 ## data-mover 依赖说明
 

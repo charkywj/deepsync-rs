@@ -405,7 +405,7 @@ def check_unpersisted(binary, work):
 
 
 def run():
-    binary = Path(os.environ["LAB_TERRASYNC_BIN"]).resolve(strict=True)
+    binary = Path(os.environ["LAB_DEEPSYNC_BIN"]).resolve(strict=True)
     driver = os.environ.get("LAB_COPY_RESULT_CALLBACK_DRIVER")
     driver = Path(driver).resolve(strict=True) if driver else None
     logs = Path(os.environ["LAB_COPY_RESULT_LOG_DIR"]).resolve()

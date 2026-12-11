@@ -119,7 +119,7 @@ function saveSelection() {
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = url
-  anchor.download = `terrasync-selection-${props.taskId}.json`
+  anchor.download = `deepsync-selection-${props.taskId}.json`
   anchor.click()
   URL.revokeObjectURL(url)
 }
