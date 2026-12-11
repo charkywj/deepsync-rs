@@ -6,7 +6,7 @@ source "$(dirname "$0")/common.sh"
 run_id="${1:?run id required}"
 validate_run_id "$run_id"
 export LAB_HDFS_LOCATION LAB_HDFS_ADMIN_USER LAB_HDFS_CONFIG_DIR LAB_HDFS_KEYTAB
-export LAB_HDFS_BASE_PATH="${LAB_HDFS_BASE_PATH:-/tmp/deepsync-nightly}"
+export LAB_HDFS_BASE_PATH="${LAB_HDFS_BASE_PATH:-/tmp/terrasync-nightly}"
 profiles=(local nfs3 nfs40 nfs41 cifs_fas2750 s3_standard s3_dxn hdfs)
 deferred_profiles=()
 cifs_enabled=true

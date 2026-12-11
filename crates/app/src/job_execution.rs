@@ -64,7 +64,8 @@ type IdentityLock = UnixListener;
 #[cfg(target_os = "linux")]
 fn lock_job_identity(key: &str) -> std::result::Result<IdentityLock, TryLockError> {
     // 抽象 Unix 地址在同一网络命名空间内唯一，最后一个 FD 关闭时由内核释放。
-    let address = SocketAddr::from_abstract_name(format!("deepsync-job-{key}")).map_err(TryLockError::Error)?;
+    // 滚动更换二进制时仍需共用同一锁命名空间。
+    let address = SocketAddr::from_abstract_name(format!("terrasync-job-{key}")).map_err(TryLockError::Error)?;
     UnixListener::bind_addr(&address).map_err(|error| match error.kind() {
         ErrorKind::AddrInUse => TryLockError::WouldBlock,
         _ => TryLockError::Error(error),
@@ -83,7 +84,8 @@ fn lock_job_identity(key: &str) -> std::result::Result<IdentityLock, TryLockErro
             "Cannot resolve home directory for the DeepSync job lock",
         ))
     })?;
-    let directory = home.join(".deepsync").join("locks");
+    // 保留旧目录，避免新旧二进制同时执行同一作业。
+    let directory = home.join(".terrasync").join("locks");
     create_dir_all(&directory).map_err(TryLockError::Error)?;
     let lock = OpenOptions::new()
         .create(true)

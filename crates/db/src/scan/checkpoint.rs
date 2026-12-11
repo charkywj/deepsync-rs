@@ -201,7 +201,7 @@ impl ScanCuts {
         let source_local = format!("{source}_local");
         self.synchronize(&source_local).await?;
         let (target, original) = (self.qualified(&local)?, self.qualified(&source_local)?);
-        let path = format!("/clickhouse/deepsync/{}/{local}/{{shard}}", self.database);
+        let path = format!("/clickhouse/terrasync/{}/{local}/{{shard}}", self.database);
         let tombstone = if events { "" } else { ",is_deleted" };
         self.client.query(&format!("CREATE TABLE {target}{} AS {original} ENGINE=ReplicatedReplacingMergeTree('{path}','{{replica}}',ver{tombstone})", self.on_cluster()?)).execute_scan().await?;
         self.client

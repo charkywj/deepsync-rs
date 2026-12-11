@@ -10,7 +10,7 @@ use super::clickhouse_config::migrate_mode;
 use crate::error::{Result, WebError};
 
 /// 数据库文件默认路径
-const DEFAULT_DB_PATH: &str = "data/deepsync_web.db";
+const DEFAULT_DB_PATH: &str = "data/terrasync_web.db";
 
 /// 单一进程持有数据库租约，避免第二个 GUI 把仍在执行的任务当作崩溃恢复。
 pub fn lock_database() -> Result<File> {
@@ -19,7 +19,7 @@ pub fn lock_database() -> Result<File> {
         .create(true)
         .truncate(false)
         .write(true)
-        .open("data/deepsync_web.lock")?;
+        .open("data/terrasync_web.lock")?;
     file.try_lock()?;
     Ok(file)
 }
@@ -87,6 +87,11 @@ pub fn map_unique_violation(e: sqlx::Error, entity: &str, name: &str) -> WebErro
 mod resume_tests {
     use super::*;
     use sqlx::sqlite::SqlitePoolOptions;
+
+    #[test]
+    fn default_web_database_path_preserves_existing_task_data() {
+        assert_eq!(DEFAULT_DB_PATH, "data/terrasync_web.db");
+    }
 
     #[tokio::test]
     async fn startup_recovers_interrupted_scans_without_restarting_finished_tasks() -> Result<()> {

@@ -174,10 +174,10 @@ class SingleProcessMatrixTest(unittest.TestCase):
     def test_hdfs_defaults_use_the_kerberos_ha_nameservice(self):
         common = (ROOT / "tests" / "lab" / "common.sh").read_text(encoding="utf-8")
         self.assertIn(
-            "hdfs://hdfs%2Fdeepsync-runner%40HDFS.LOCAL@hdfs-ha/",
+            "hdfs://hdfs%2Fterrasync-runner%40HDFS.LOCAL@hdfs-ha/",
             common,
         )
-        self.assertIn("hdfs/deepsync-runner@HDFS.LOCAL", common)
+        self.assertIn("hdfs/terrasync-runner@HDFS.LOCAL", common)
         self.assertNotIn("hdfs://root@10.131.9.30:9000/", common)
 
 

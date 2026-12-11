@@ -1541,7 +1541,7 @@ mod tests {
     }
 
     /// [1] 同一 ndx 上「Sender 源读失败」与「Receiver resume_prepare 失败」并发触发
-    /// （预置目标端 `.deepsync-part` 路径为目录，令 dc task 的 `FileBegin` 独立上报
+    /// （预置目标端 `.terrasync-part` 路径为目录，令 dc task 的 `FileBegin` 独立上报
     /// `HardError`；同时删除源文件令 Sender 自己的 chunk 读取也失败）：这是 redo 期间
     /// 两个独立来源可能各自上报同一 ndx 终态/失败的场景。修复前 Receiver 侧
     /// completed_count 会被双计，导致主循环在其余在途文件（healthy.txt）到达前就
@@ -1557,7 +1557,7 @@ mod tests {
         fs::write(src_dir.path().join("healthy.txt"), b"should still arrive").unwrap();
         // 让 broken.txt 的 resume_prepare 必然失败（EISDIR）：预先在目标端占用它的
         // .part 路径为目录。
-        fs::create_dir_all(dest_dir.path().join("broken.txt.deepsync-part")).unwrap();
+        fs::create_dir_all(dest_dir.path().join("broken.txt.terrasync-part")).unwrap();
 
         let dest_storage = Arc::new(
             create_storage(dest_dir.path().to_str().unwrap(), None, true)

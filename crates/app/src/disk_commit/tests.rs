@@ -157,7 +157,7 @@ async fn dc_writes_full_file_and_acks_success() {
     // 最终文件内容正确
     assert_eq!(std::fs::read(tmp.path().join("sub/f.bin")).unwrap(), bytes);
     // .part 已 rename 掉
-    assert!(!tmp.path().join("sub/f.bin.deepsync-part").exists());
+    assert!(!tmp.path().join("sub/f.bin.terrasync-part").exists());
     // 元数据：set_entry_metadata 已应用（mode 低位）
     let meta = std::fs::metadata(tmp.path().join("sub/f.bin")).unwrap();
     assert_eq!(meta.permissions().mode() & 0o777, 0o644);
@@ -198,7 +198,7 @@ async fn dc_hash_mismatch_rejects_and_cleans_part() {
     // 不产生最终文件
     assert!(!tmp.path().join("f.bin").exists());
     // .part 已删除
-    assert!(!tmp.path().join("f.bin.deepsync-part").exists());
+    assert!(!tmp.path().join("f.bin.terrasync-part").exists());
 }
 
 #[tokio::test]
@@ -238,7 +238,7 @@ async fn dc_size_mismatch_without_integrity_rejects_and_cleans_part() {
         }
     )));
     assert!(!tmp.path().join("truncated.bin").exists());
-    assert!(!tmp.path().join("truncated.bin.deepsync-part").exists());
+    assert!(!tmp.path().join("truncated.bin.terrasync-part").exists());
 }
 
 #[tokio::test]
@@ -320,7 +320,7 @@ async fn dc_abort_file_drops_part_no_ack() {
     let acks = run_dc(dest, session_cfg(true), msgs).await;
     assert!(acks.is_empty(), "AbortFile 不应产生任何 ack，实际: {acks:?}");
     assert!(!tmp.path().join("aborted.bin").exists());
-    assert!(!tmp.path().join("aborted.bin.deepsync-part").exists());
+    assert!(!tmp.path().join("aborted.bin.terrasync-part").exists());
 }
 
 // Shutdown 与显式 abort 一样拥有 active writer：disk-commit task 返回前必须
@@ -344,7 +344,7 @@ async fn dc_shutdown_active_file_cleans_part_no_ack() {
     let acks = run_dc(dest, session_cfg(true), msgs).await;
     assert!(acks.is_empty(), "shutdown must not invent a file outcome: {acks:?}");
     assert!(!tmp.path().join("shutdown.bin").exists());
-    assert!(!tmp.path().join("shutdown.bin.deepsync-part").exists());
+    assert!(!tmp.path().join("shutdown.bin.terrasync-part").exists());
 }
 
 #[tokio::test]
@@ -374,7 +374,7 @@ async fn dc_channel_close_settles_and_cleans_active_file() {
 
     assert!(acks.is_empty());
     assert!(!tmp.path().join("channel-close.bin").exists());
-    assert!(!tmp.path().join("channel-close.bin.deepsync-part").exists());
+    assert!(!tmp.path().join("channel-close.bin.terrasync-part").exists());
 }
 
 #[tokio::test]
@@ -484,8 +484,8 @@ async fn dc_second_begin_does_not_replace_active_file() {
         }
     )));
     assert_eq!(std::fs::read(tmp.path().join("first.bin")).unwrap(), first_bytes);
-    assert!(!tmp.path().join("first.bin.deepsync-part").exists());
-    assert!(!tmp.path().join("second.bin.deepsync-part").exists());
+    assert!(!tmp.path().join("first.bin.terrasync-part").exists());
+    assert!(!tmp.path().join("second.bin.terrasync-part").exists());
 }
 
 #[tokio::test]
@@ -524,7 +524,7 @@ async fn dc_delta_commit_does_not_commit_full_active_file() {
         "mode-mismatched commit must not produce an outcome: {acks:?}"
     );
     assert!(!tmp.path().join("mode-mismatch.bin").exists());
-    assert!(!tmp.path().join("mode-mismatch.bin.deepsync-part").exists());
+    assert!(!tmp.path().join("mode-mismatch.bin.terrasync-part").exists());
 }
 
 #[tokio::test]
@@ -564,7 +564,7 @@ async fn dc_delta_token_for_another_entry_does_not_mutate_active_file() {
         }
     )));
     assert!(!tmp.path().join("active.bin").exists());
-    assert!(!tmp.path().join("active.bin.deepsync-part").exists());
+    assert!(!tmp.path().join("active.bin.terrasync-part").exists());
 }
 
 #[tokio::test]
@@ -643,7 +643,7 @@ async fn dc_mode_mismatched_data_does_not_mutate_active_file() {
     for path in ["full.bin", "delta.bin"] {
         let metadata = std::fs::metadata(tmp.path().join(path)).unwrap();
         assert_eq!(metadata.permissions().mode() & 0o777, 0o644);
-        assert!(!tmp.path().join(format!("{path}.deepsync-part")).exists());
+        assert!(!tmp.path().join(format!("{path}.terrasync-part")).exists());
     }
 }
 
@@ -671,7 +671,7 @@ async fn dc_abort_during_delta_cleans_part_without_outcome() {
     .await;
     assert!(acks.is_empty());
     assert!(!tmp.path().join("delta-abort.bin").exists());
-    assert!(!tmp.path().join("delta-abort.bin.deepsync-part").exists());
+    assert!(!tmp.path().join("delta-abort.bin.terrasync-part").exists());
 }
 
 #[tokio::test]
@@ -825,7 +825,7 @@ async fn dc_delta_reconstructs_from_basis_and_literal_tokens() {
             }
         )));
         assert_eq!(std::fs::read(tmp.path().join("basis.bin")).unwrap(), new_content);
-        assert!(!tmp.path().join("basis.bin.deepsync-part").exists());
+        assert!(!tmp.path().join("basis.bin.terrasync-part").exists());
         assert_eq!(
             std::fs::read(tmp.path().join("old-basis.bin")).unwrap(),
             if mode == TransferMode::Direct {
@@ -922,7 +922,7 @@ async fn dc_delta_basis_read_failure_reports_hard_error_and_cleans_part() {
     );
     assert_eq!(acks.len(), 1, "失败后的残余命令不得产生重复 outcome");
     assert!(!tmp.path().join("missing.bin").exists());
-    assert!(!tmp.path().join("missing.bin.deepsync-part").exists());
+    assert!(!tmp.path().join("missing.bin.terrasync-part").exists());
 }
 
 #[tokio::test]

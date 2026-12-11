@@ -35,7 +35,7 @@ fn environment(name: &str) -> Result<String> {
 }
 
 async fn remote(script: &str) -> Result<()> {
-    let key = env::var("LAB_SSH_KEY").unwrap_or_else(|_| "/home/github-runner/.ssh/deepsync_lab".into());
+    let key = env::var("LAB_SSH_KEY").unwrap_or_else(|_| "/home/github-runner/.ssh/terrasync_lab".into());
     let output = Command::new("ssh")
         .args(["-i", &key])
         .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "root@10.131.9.12"])

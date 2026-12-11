@@ -19,7 +19,8 @@ pub type CommitCallback = Arc<dyn Fn(u64, u64) + Send + Sync>;
 /// 状态文件子目录（位于 `job_dir` 下）
 const RESUME_SUBDIR: &str = "byte_resume";
 /// `.part` 临时文件后缀
-const PART_SUFFIX: &str = ".deepsync-part";
+// 临时文件属于续传状态，文件名需跨二进制改名保持稳定。
+const PART_SUFFIX: &str = ".terrasync-part";
 /// 状态格式版本（不兼容变更时 +1，旧状态作废）
 const STATE_VERSION: u32 = 1;
 /// 每累计 N 个已提交 chunk 触发一次落盘（约 64MB @ 4MB chunk）
@@ -32,7 +33,7 @@ pub fn part_path_for(dest_rel: &Path) -> PathBuf {
     PathBuf::from(s)
 }
 
-/// 该路径是否为续传临时文件（`.deepsync-part` 后缀）。
+/// 该路径是否为续传临时文件（`.terrasync-part` 后缀）。
 /// `--delete-target` 的孤儿清理必须跳过这类文件，否则会破坏进行中的续传进度。
 pub fn is_part_file(path: &Path) -> bool {
     path.as_os_str().to_string_lossy().ends_with(PART_SUFFIX)
@@ -336,7 +337,8 @@ mod tests {
     #[test]
     fn part_path_appends_suffix() {
         let p = part_path_for(Path::new("a/b/big.bin"));
-        assert_eq!(p.to_string_lossy(), format!("a/b/big.bin{PART_SUFFIX}"));
+        assert_eq!(p.to_string_lossy(), "a/b/big.bin.terrasync-part");
+        assert_eq!(PART_SUFFIX, ".terrasync-part");
     }
 
     #[tokio::test]

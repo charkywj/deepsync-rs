@@ -18,11 +18,11 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-INSTALL = Path("/opt/deepsync-hdfs-managed")
-STATE = Path.home() / ".local/state/deepsync-hdfs-managed"
-LAB_LOCK = Path("/tmp/deepsync-lab-tests.lock")
+INSTALL = Path("/opt/terrasync-hdfs-managed")
+STATE = Path.home() / ".local/state/terrasync-hdfs-managed"
+LAB_LOCK = Path("/tmp/terrasync-lab-tests.lock")
 CLICKHOUSE = Path("/usr/bin/clickhouse")
-SCRATCH = Path("/run/deepsync-hdfs-managed")
+SCRATCH = Path("/run/terrasync-hdfs-managed")
 CGROUP = Path("/sys/fs/cgroup")
 RUN_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}\Z")
 BOOT = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
@@ -81,7 +81,7 @@ def read_optional(path):
 
 def unit(run_id):
     # The instance argument is constrained by RUN_ID and is never a path.
-    return f"deepsync-hdfs-attempt@{run_id}.service"
+    return f"terrasync-hdfs-attempt@{run_id}.service"
 
 
 def systemctl(*arguments, required=True):
@@ -743,7 +743,7 @@ def validate_installation(run_id, check_cancelled):
     ):
         raise AdmissionError(
             "incompatible_service_unit",
-            "the runner needs deepsync-hdfs-attempt@.service with FD preservation",
+            "the runner needs terrasync-hdfs-attempt@.service with FD preservation",
         )
     validate_service_commands(run_id, check_cancelled)
     for file in ("hdfs_lab.py", "hdfs_lab_clickhouse.py", "evidence-matrix.json"):

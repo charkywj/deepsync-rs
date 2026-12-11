@@ -1,10 +1,10 @@
 [Unit]
-Description=DeepSync HDFS certification attempt %i
+Description=TerraSync HDFS certification attempt %i
 
 [Service]
 Type=exec
-ExecStart=/usr/bin/python3 -E -s -B /opt/deepsync-hdfs-managed/hdfs_lab.py worker %i
-ExecStopPost=/usr/bin/python3 -E -s -B /opt/deepsync-hdfs-managed/hdfs_lab.py worker-exit %i
+ExecStart=/usr/bin/python3 -E -s -B /opt/terrasync-hdfs-managed/hdfs_lab.py worker %i
+ExecStopPost=/usr/bin/python3 -E -s -B /opt/terrasync-hdfs-managed/hdfs_lab.py worker-exit %i
 NotifyAccess=main
 FileDescriptorStoreMax=1
 FileDescriptorStorePreserve=yes

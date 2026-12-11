@@ -39,6 +39,8 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
 
   lab-harness:
     runs-on: ubuntu-latest
@@ -46,6 +48,8 @@ jobs:
       - uses: actions/checkout@v5
       - name: HDFS attempt lifecycle contract
         run: python3 -m unittest discover -s tests -p test_hdfs_lab.py
+      - name: Single-process matrix contract
+        run: python3 -m unittest tests/test_single_process_matrix.py
 
   mcp:
     runs-on: ubuntu-latest

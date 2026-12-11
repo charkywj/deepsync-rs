@@ -50,6 +50,10 @@ fn mocked_database(mock: &Mock) -> Result<ClickHouseDatabase> {
 #[test]
 fn content_identity_covers_original_scope_and_exact_json_and_rejects_corruption() -> Result<()> {
     let original = record(1)?;
+    assert_eq!(
+        original.record_id(),
+        "68d00507933b60e7b91312f83cbe467e3b7e456bb22bb2f8355e5ae02f182d83"
+    );
     assert_eq!(original.record_id(), record(1)?.record_id());
     assert_ne!(original.record_id(), record(2)?.record_id());
     let mut changed = original.clone();

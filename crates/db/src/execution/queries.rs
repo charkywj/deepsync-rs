@@ -84,7 +84,7 @@ pub(crate) trait ScanExecute {
 pub(crate) fn job_query_prefix(database: &str, job: &str) -> String {
     let job = utils::sanitize_job_id(job);
     let identity = format!("{database}\0{job}");
-    format!("deepsync-scan-{}-", &blake3::hash(identity.as_bytes()).to_hex()[..16])
+    format!("terrasync-scan-{}-", &blake3::hash(identity.as_bytes()).to_hex()[..16])
 }
 
 impl ScanExecute for Query {
@@ -191,6 +191,7 @@ mod tests {
 
     #[test]
     fn query_tags_isolate_databases_and_jobs_without_distinguishing_credentials() {
+        assert_eq!(job_query_prefix("db", "job"), "terrasync-scan-c40743f5eb2bb5c4-");
         assert_eq!(job_query_prefix("db", "job"), job_query_prefix("db", "job"));
         assert_ne!(job_query_prefix("db", "job"), job_query_prefix("other_db", "job"));
         assert_ne!(job_query_prefix("db", "job"), job_query_prefix("db", "other_job"));

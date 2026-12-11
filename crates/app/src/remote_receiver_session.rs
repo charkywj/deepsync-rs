@@ -1981,7 +1981,7 @@ mod tests {
     #[tokio::test]
     async fn orphan_part_file_is_preserved_when_target_deletion_is_enabled() {
         let dest_dir = tempdir().unwrap();
-        let part_name = "keep.txt.deepsync-part";
+        let part_name = "keep.txt.terrasync-part";
         fs::write(dest_dir.path().join(part_name), b"partial").unwrap();
         let dest_storage = create_storage(dest_dir.path().to_str().unwrap(), None, true)
             .await

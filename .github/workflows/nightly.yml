@@ -9,12 +9,29 @@ permissions:
   contents: read
 
 concurrency:
-  group: deepsync-lab
+  group: terrasync-lab
   cancel-in-progress: false
 
 jobs:
+  web-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: web-ui
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web-ui/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+
   end-to-end:
-    runs-on: [self-hosted, linux, x64, deepsync-lab, deepsync-rs]
+    runs-on: [self-hosted, linux, x64, terrasync-lab, terrasync-rs]
     timeout-minutes: 240
     env:
       RUN_ID: nightly-${{ github.run_id }}-${{ github.run_attempt }}
@@ -55,13 +72,13 @@ jobs:
       - name: Prepare lab fixtures
         id: prepare
         run: tests/lab/prepare-run.sh "$RUN_ID"
-      - run: flock --wait 10800 /tmp/deepsync-lab-tests.lock cargo test --workspace --exclude deepsync-rs --locked --no-fail-fast
+      - run: flock --wait 10800 /tmp/terrasync-lab-tests.lock cargo test --workspace --exclude deepsync-rs --locked --no-fail-fast
       - name: TS-SINGLE matrix contract
         run: |
           python3 -m unittest tests/test_single_process_matrix.py
           cargo test --locked -p app --example single_process_matrix
       - name: Remote process E2E (serial)
-        run: flock --wait 10800 /tmp/deepsync-lab-tests.lock cargo test --locked --test remote_process_e2e -- --test-threads=1
+        run: flock --wait 10800 /tmp/terrasync-lab-tests.lock cargo test --locked --test remote_process_e2e -- --test-threads=1
       - run: cargo clippy --workspace --all-targets --locked
       - name: Build lab CLI
         id: build
@@ -71,7 +88,7 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           DEEPSYNC_BINARY="$CARGO_TARGET_DIR/release/deepsync" \
-            flock --wait 10800 /tmp/deepsync-lab-tests.lock tests/lab/run-e2e.sh "$RUN_ID"
+            flock --wait 10800 /tmp/terrasync-lab-tests.lock tests/lab/run-e2e.sh "$RUN_ID"
       - name: TS-SINGLE 49-cell matrix (CIFS deferred)
         id: single_matrix
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -85,7 +102,7 @@ jobs:
           : "${LAB_DXN_S3_ENDPOINT:?Set the LAB_DXN_NIGHTLY_ENDPOINT repository variable}"
           : "${LAB_DXN_S3_BUCKET:?Set the LAB_DXN_NIGHTLY_BUCKET repository variable}"
           DEEPSYNC_SINGLE_MATRIX_BINARY="$CARGO_TARGET_DIR/release/examples/single_process_matrix" \
-            flock --wait 10800 /tmp/deepsync-lab-tests.lock tests/lab/with-hdfs-tunnel.sh tests/lab/run-single-process-matrix.sh "$RUN_ID"
+            flock --wait 10800 /tmp/terrasync-lab-tests.lock tests/lab/with-hdfs-tunnel.sh tests/lab/run-single-process-matrix.sh "$RUN_ID"
       - name: Upload TS-SINGLE matrix evidence
         if: ${{ always() && steps.single_matrix.outcome != 'skipped' }}
         uses: actions/upload-artifact@v4

@@ -1545,7 +1545,7 @@ fn test_remote_process_e2e_resume_after_sender_kill() {
     let _ = receiver_child.kill();
     let _ = receiver_child.wait();
 
-    // 确认真的被中断了：大文件走 .deepsync-part 临时文件流式写入，只有完整收到并通过
+    // 确认真的被中断了：大文件走 .terrasync-part 临时文件流式写入，只有完整收到并通过
     // hash 校验后才会原子 rename 成最终文件名（见 disk_commit.rs::finalize_file），
     // 限速下 1s 远不够传完 6MiB，最终文件名此时必然不存在。
     assert!(

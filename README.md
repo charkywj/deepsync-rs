@@ -1135,7 +1135,7 @@ python tools/log_analyzer.py --app /tmp/app.json.log --error /tmp/error.log -o /
 依赖固定到主分支提交 `4781406a7cbe1f7e8b6cc31c3f08e9c4a3bb396a`。
 `crates/storage-adapter` 持有 DeepSync 的数据库和 wire 数据投影，存储操作使用
 `connect_backend`、遍历角色及统一 transfer/expert 引擎；恢复进度由目标存储负责。
-旧 `.deepsync-part` 和本地 offset 记录不能授权新引擎恢复。
+旧 `.terrasync-part` 和本地 offset 记录不能授权新引擎恢复。
 
 远端协议升级到 v10，Sender 和 Receiver 需同时升级。SMB URL 不再接受
 `smb2_only` 查询参数。观察快照解码需要提供对应连接的 `BackendIdentity`；

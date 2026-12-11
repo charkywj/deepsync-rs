@@ -380,7 +380,7 @@ metadata preservation to be verified without privileged local writes.
 
 The self-hosted runner uses the same environment as `data-mover-rs`. It must
 provide `LAB_S3_ACCESS_KEY` and `LAB_S3_SECRET_KEY`, Python 3 with `boto3`, and
-the `deepsync-lab` SSH key. Direct data-network traffic must bypass any system
+the `terrasync-lab` SSH key. Direct data-network traffic must bypass any system
 HTTP proxy. Rust 1.95.0 with Clippy and rustfmt must be preinstalled; nightly
 sets `RUSTUP_TOOLCHAIN=1.95.0` and verifies it instead of downloading tools at
 runtime.
@@ -410,15 +410,15 @@ the tunnel afterward. Both HDFS gates hold the shared lab lock while the
 forwards are active. The gateway is a single point of failure for the test
 path; NameNode HA does not make the gateway highly available.
 
-The runner-only directory `~/.local/share/deepsync-hdfs-ci` contains
+The runner-only directory `~/.local/share/terrasync-hdfs-ci` contains
 `tunnel_key`, pinned `known_hosts`, `client.keytab`, and the extracted Ubuntu
 `libnss-wrapper` library under `pkg/usr/lib/x86_64-linux-gnu/`. The dedicated
-`deepsync-fwd` SSH key is restricted to the six required TCP destinations;
-`deepsync-lab-ci@HDFS.INTERNAL` owns only its private test directory under
-`/tmp/deepsync-nightly/deepsync-lab-ci`. Protect these files as credentials.
+`terrasync-fwd` SSH key is restricted to the six required TCP destinations;
+`terrasync-lab-ci@HDFS.INTERNAL` owns only its private test directory under
+`/tmp/terrasync-nightly/terrasync-lab-ci`. Protect these files as credentials.
 No node service keytab or HDFS administrator keytab belongs on the runner.
 The runner also installs `hdfs-runner/loopback.nft` at
-`/etc/deepsync-hdfs/loopback.nft`, enables the adjacent systemd service, and
+`/etc/terrasync-hdfs/loopback.nft`, enables the adjacent systemd service, and
 installs `hdfs-runner/sudoers-read-rules` through `visudo`. These rules reject
 access to the six local forward ports from every OS UID except the CI UID
 1000; the sudo rule permits only reading this nftables table. The wrapper
@@ -470,7 +470,7 @@ resources after verifying that the cgroup is empty. It checks the lease at
 files and any retained lock in place for a later check or operator action.
 
 Persistent records live at
-`~/.local/state/deepsync-hdfs-managed/<run-id>/state.json`. A rerun with the
+`~/.local/state/terrasync-hdfs-managed/<run-id>/state.json`. A rerun with the
 same ID reports the current record immediately and succeeds only for an
 already published certification with build evidence. The original caller owns the lease and
 certification. For a fresh attempt use a new run ID.
