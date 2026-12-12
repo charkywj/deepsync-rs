@@ -89,7 +89,7 @@ jobs:
         run: |
           DEEPSYNC_BINARY="$CARGO_TARGET_DIR/release/deepsync" \
             flock --wait 10800 /tmp/terrasync-lab-tests.lock tests/lab/run-e2e.sh "$RUN_ID"
-      - name: TS-SINGLE 49-cell matrix (CIFS deferred)
+      - name: TS-SINGLE 49-cell matrix (DXN CIFS deferred)
         id: single_matrix
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
@@ -101,8 +101,12 @@ jobs:
         run: |
           : "${LAB_DXN_S3_ENDPOINT:?Set the LAB_DXN_NIGHTLY_ENDPOINT repository variable}"
           : "${LAB_DXN_S3_BUCKET:?Set the LAB_DXN_NIGHTLY_BUCKET repository variable}"
-          DEEPSYNC_SINGLE_MATRIX_BINARY="$CARGO_TARGET_DIR/release/examples/single_process_matrix" \
+          export DEEPSYNC_SINGLE_MATRIX_BINARY="$CARGO_TARGET_DIR/release/examples/single_process_matrix"
+          if [[ "$TS_SINGLE_DEFER_CIFS" == true ]]; then
             flock --wait 10800 /tmp/terrasync-lab-tests.lock tests/lab/with-hdfs-tunnel.sh tests/lab/run-single-process-matrix.sh "$RUN_ID"
+          else
+            flock --wait 10800 /tmp/terrasync-lab-tests.lock tests/lab/with-hdfs-tunnel.sh tests/lab/with-cifs-tunnel.sh tests/lab/run-single-process-matrix.sh "$RUN_ID"
+          fi
       - name: Upload TS-SINGLE matrix evidence
         if: ${{ always() && steps.single_matrix.outcome != 'skipped' }}
         uses: actions/upload-artifact@v4

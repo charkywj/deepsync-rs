@@ -7,15 +7,15 @@ run_id="${1:?run id required}"
 validate_run_id "$run_id"
 export LAB_HDFS_LOCATION LAB_HDFS_ADMIN_USER LAB_HDFS_CONFIG_DIR LAB_HDFS_KEYTAB
 export LAB_HDFS_BASE_PATH="${LAB_HDFS_BASE_PATH:-/tmp/terrasync-nightly}"
-profiles=(local nfs3 nfs40 nfs41 cifs_fas2750 s3_standard s3_dxn hdfs)
+profiles=(local nfs3 nfs40 nfs41 cifs_dxn s3_standard s3_dxn hdfs)
 deferred_profiles=()
 cifs_enabled=true
 if [[ "${TS_SINGLE_DEFER_CIFS:-false}" == true ]]; then
-  # Temporary lab policy: exercise every non-CIFS direction while FAS2750
-  # root provisioning is deferred. The evidence validator records this as a
-  # 49-cell degraded run, never as the full 64-cell acceptance gate.
+  # Temporary lab policy: exercise every non-DXN-CIFS direction while runner
+  # routing to the DXN CIFS data network is pending. The evidence validator
+  # records this as a 49-cell degraded run, never as the full 64-cell gate.
   profiles=(local nfs3 nfs40 nfs41 s3_standard s3_dxn hdfs)
-  deferred_profiles=(cifs_fas2750)
+  deferred_profiles=(cifs_dxn)
   cifs_enabled=false
 fi
 require_single_matrix_credentials "$cifs_enabled"
@@ -117,7 +117,7 @@ profile_root_url() {
     nfs3) printf 'nfs://%s%s:/%s?version=3&noresvport=true' "$host" "$LAB_NFS3_EXPORT" "$matrix_prefix" ;;
     nfs40) printf 'nfs://%s%s:/%s?version=4.0&noresvport=true&uid=0&gid=0' "$LAB_NFS40_DATA" "$LAB_NFS40_EXPORT" "$matrix_prefix" ;;
     nfs41) printf 'nfs://%s%s:/%s?version=4.1&noresvport=true' "$host" "$LAB_NFS41_EXPORT" "$matrix_prefix" ;;
-    cifs_fas2750)
+    cifs_dxn)
       printf '%s/%s/single-process-matrix' "$LAB_CIFS_WRITABLE_ROOT" "$run_id"
       ;;
     s3_standard|s3_dxn) printf '%s' "$matrix_prefix" ;;
@@ -175,7 +175,7 @@ profile_fingerprint() {
     nfs3) printf '%s' 'shared-nfs3/10.10.1.12-to-10.10.1.13' ;;
     nfs40) printf '%s' 'dxn-nfs40/10.131.7.201/jay_nfs' ;;
     nfs41) printf '%s' 'shared-nfs41/10.10.1.12-to-10.10.1.13' ;;
-    cifs_fas2750) printf '%s' 'fas2750/10.128.61.200+10.128.61.201/ontap_lisaauto_cifs' ;;
+    cifs_dxn) printf '%s' 'dxn-cifs/10.30.3.151+10.30.3.152/backup-data' ;;
     s3_standard) printf '%s' 'shared-standard-s3/10.10.1.12-to-10.10.1.13' ;;
     s3_dxn) printf 'shared-real-dxn/%s' "$LAB_DXN_S3_ENDPOINT" ;;
     hdfs) printf '%s' "${LAB_HDFS_FINGERPRINT:-hdfs-ha-kerberos/10.131.9.30+10.131.9.33}" ;;

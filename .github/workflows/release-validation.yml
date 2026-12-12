@@ -48,7 +48,7 @@ jobs:
       - run: flock --wait 10800 /tmp/terrasync-lab-tests.lock cargo test --locked --test remote_process_e2e --no-fail-fast
       - run: cargo build --release --all-features --locked
       - name: TS-SINGLE 64-cell matrix
-        run: flock --wait 10800 /tmp/terrasync-lab-tests.lock tests/lab/run-single-process-matrix.sh "$RUN_ID"
+        run: flock --wait 10800 /tmp/terrasync-lab-tests.lock tests/lab/with-cifs-tunnel.sh tests/lab/run-single-process-matrix.sh "$RUN_ID"
       - name: Checksums
         run: sha256sum target/release/deepsync | tee release-sha256.txt
       - name: Build manifest

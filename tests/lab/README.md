@@ -387,12 +387,17 @@ runtime.
 
 The `TS-SINGLE` matrix additionally requires CI-only `LAB_CIFS_USERNAME`,
 `LAB_CIFS_PASSWORD`, `LAB_DXN_S3_ACCESS_KEY`, and `LAB_DXN_S3_SECRET_KEY`.
-The FAS2750 share defaults to `ontap_lisaauto_cifs`; all values can be
-overridden by runner-only `LAB_*` settings and must never enter logs or reports.
-Its writable lab root is `ci/deepsync-data-mover` by default
-(`LAB_CIFS_WRITABLE_ROOT`), rather than the share root. This is required because
-the FAS volume uses UNIX security style and the SMB user receives ordinary
-`Change` permissions, not ownership or ACL-administration rights.
+CIFS targets the DXN CTDB VIPs (`10.30.3.151` source, `10.30.3.152`
+destination), share `backup-data`, with the domain identity
+`CICD\cicd_test_user1`. When the runner cannot route to `10.30.3.0/24`, wrap
+the matrix in `tests/lab/with-cifs-tunnel.sh`: it forwards both VIPs through
+the approved data-network SSH gateway (`terrasync-fwd@10.128.135.164`) and
+requires the root-installed, uid-scoped `inet terrasync_cifs` redirect rules
+that map each VIP's TCP/445 to a loopback forward. Its writable lab root is
+`ci/deepsync-data-mover` by default (`LAB_CIFS_WRITABLE_ROOT`), and the SMB
+identity must be able to create the prefix inside the share. All values can be
+overridden by runner-only `LAB_*` settings and must never enter logs or
+reports.
 
 `run-e2e.sh` retains the directed 4-by-4 compatibility suite across Local,
 NFSv3, NFSv4.1, and standard S3, verifies every destination by
@@ -492,21 +497,23 @@ operator review.
 
 `run-single-process-matrix.sh` is the authoritative `TS-SINGLE` evidence gate.
 It emits 64 independent cell records for Local, NFSv3, NFSv4.0, NFSv4.1,
-FAS2750 CIFS, standard S3, DXN S3, and HDFS. Every cell preloads its source,
+DXN CIFS, standard S3, DXN S3, and HDFS. Every cell preloads its source,
 runs the protocol-neutral `Storage + run_local_transfer` single-process path,
 verifies every stream with copy-time BLAKE3, reads the destination back, and
 records the exact deepsync and data-mover commits. Its aggregate also requires
 successful HDFS and DXN prefix cleanup; the dedicated DXN test bucket must have
 versioning disabled and its object/multipart prefix is checked afterward. This runner intentionally
-does not route through the legacy URL-dispatching CLI. FAS2750 and DXN
+does not route through the legacy URL-dispatching CLI. DXN CIFS and DXN S3
 credentials are CI secrets; reports contain only profile-level environment
 fingerprints.
 
-While FAS2750 CIFS root provisioning is explicitly deferred, nightly sets
-`TS_SINGLE_DEFER_CIFS=true`. This emits and validates the 49-cell product of
-the remaining seven profiles, with `cifs_fas2750` recorded in
+While runner routing to the DXN CIFS data network is being provisioned, nightly
+sets `TS_SINGLE_DEFER_CIFS=true`. This emits and validates the 49-cell product
+of the remaining seven profiles, with `cifs_dxn` recorded in
 `deferred_profiles`; it is not a substitute for the 64-cell acceptance gate.
-Release validation remains on the full matrix.
+Once the flag is removed, nightly wraps the matrix in
+`tests/lab/with-cifs-tunnel.sh`. Release validation always runs the full 64-cell
+matrix through that wrapper.
 
 Nightly sets the DXN S3 endpoint and private test bucket through
 `LAB_DXN_NIGHTLY_ENDPOINT` and `LAB_DXN_NIGHTLY_BUCKET` repository variables.

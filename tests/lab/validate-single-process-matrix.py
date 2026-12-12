@@ -12,12 +12,12 @@ PROFILES = (
     "nfs3",
     "nfs40",
     "nfs41",
-    "cifs_fas2750",
+    "cifs_dxn",
     "s3_standard",
     "s3_dxn",
     "hdfs",
 )
-DEFERRED_PROFILES = ("cifs_fas2750",)
+DEFERRED_PROFILES = ("cifs_dxn",)
 SHA = re.compile(r"^[0-9a-f]{40}$")
 CELL_FIELDS = (
     "gate_id",

@@ -148,7 +148,7 @@ async fn connect(profile: &str, role: &str, root: &str) -> Result<data_mover::st
             ensure_dir: true,
             transfer_concurrency: None,
         }),
-        "cifs" | "cifs_fas2750" => BackendConfig::Cifs(CifsBackendConfig {
+        "cifs" | "cifs_dxn" => BackendConfig::Cifs(CifsBackendConfig {
             server: match role {
                 "source" => required("LAB_CIFS_SOURCE_DATA")?,
                 "destination" => required("LAB_CIFS_DEST_DATA")?,
