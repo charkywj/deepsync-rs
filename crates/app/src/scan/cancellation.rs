@@ -75,13 +75,18 @@ impl ScanCancellation {
             },
             result => result,
         };
-        if matches!(&result, Err(AppError::DatabaseError(error)) if !error.is_confirmed_scan_cancellation()) {
-            return result;
-        }
-        // 已发出的请求先确认结束，再报告取消，禁止把 KILL 的副作用冒充原始存储故障。
-        self.check()?;
+        // 在途操作的失败可能先关闭 ACK，继而由生产者触发取消。保留原始失败。
         match result {
+            Ok(value) => self.check().map(|()| value),
             Err(AppError::DatabaseError(DatabaseError::ScanCancelled)) => Err(AppError::ObservationScanCancelled),
+            Err(AppError::DatabaseError(ref error)) if error.is_confirmed_scan_cancellation() => {
+                self.check()?;
+                result
+            }
+            Err(AppError::ScanWorkerStopped) => {
+                self.check()?;
+                result
+            }
             result => result,
         }
     }
@@ -404,6 +409,25 @@ mod tests {
             result,
             Err(AppError::DatabaseError(DatabaseError::RequestOutcomeUnconfirmed { .. }))
         ));
+    }
+
+    #[tokio::test]
+    async fn writer_failure_survives_cancellation_after_its_ack_is_dropped() {
+        let cancel = ScanCancellation::new(CancellationToken::new());
+        let (ack, acknowledged) = oneshot::channel::<()>();
+        let (release, ready) = oneshot::channel();
+        let operation = cancel.operation(async move {
+            drop(ack);
+            ready.await.unwrap();
+            Err::<(), _>(AppError::ScanError("writer failed".into()))
+        });
+        let producer = async {
+            assert!(acknowledged.await.is_err());
+            cancel.cancel();
+            release.send(()).unwrap();
+        };
+        let (result, ()) = tokio::join!(operation, producer);
+        assert!(matches!(result, Err(AppError::ScanError(message)) if message == "writer failed"));
     }
 
     #[tokio::test]
