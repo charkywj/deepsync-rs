@@ -220,6 +220,32 @@ async fn collect_controlled_receivers(
     (executors, failure)
 }
 
+fn copy_phase(result: &Result<()>, cancel: &CancellationToken) -> CopyGenerationPhase {
+    match result {
+        Ok(()) => CopyGenerationPhase::Completed,
+        Err(error) if cancel.is_cancelled() && error.is_copy_cancellation() => CopyGenerationPhase::Cancelled,
+        Err(_) => CopyGenerationPhase::Failed,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn copy_phase_preserves_a_real_failure_during_user_cancellation() {
+    let user = CancellationToken::new();
+    let operation = user.child_token();
+    operation.cancel();
+    let cancelled = Err(AppError::from(StorageError::Cancelled).in_copy_phase("copy"));
+    assert_eq!(copy_phase(&cancelled, &user), CopyGenerationPhase::Failed);
+    user.cancel();
+    assert_eq!(copy_phase(&cancelled, &user), CopyGenerationPhase::Cancelled);
+    let unrelated_failure = Err(AppError::CopyPhaseFailures {
+        source: Box::new(StorageError::Cancelled.into()),
+        additional: vec![AppError::ConfigError("independent failure".into())],
+    });
+    assert_eq!(copy_phase(&unrelated_failure, &user), CopyGenerationPhase::Failed);
+    assert_eq!(copy_phase(&Ok(()), &user), CopyGenerationPhase::Completed);
+}
+
 /// 按已提交基线和复制策略编排单进程全量或增量迁移。
 pub(crate) struct SyncOrchestrator {
     config: SyncJobConfig,
@@ -243,7 +269,12 @@ impl SyncOrchestrator {
     }
 
     /// 按数据库基线和复制策略执行本地迁移。
+    #[cfg(test)]
     pub(crate) async fn run(&self) -> Result<()> {
+        self.run_with_cancellation(CancellationToken::new()).await
+    }
+
+    pub(crate) async fn run_with_cancellation(&self, cancel: CancellationToken) -> Result<()> {
         let app_config = AppConfig::fetch()?;
         let c = &self.config;
         let mut notifications = initialize_consumer_config(
@@ -265,20 +296,21 @@ impl SyncOrchestrator {
         };
         let result = match initialization_error {
             Some(error) => Err(error),
-            None => self.run_local_prepared(&app_config, &mut consumers).await,
+            None => self.run_local_prepared(&app_config, &mut consumers, &cancel).await,
         };
         let result = source_cleanup::report_failure(result, &consumers).await;
-        consumers
-            .finish_unpersisted_migration(if result.is_ok() {
-                CopyGenerationPhase::Completed
-            } else {
-                CopyGenerationPhase::Failed
-            })
-            .await;
-        if let Err(error) = &result {
+        let phase = copy_phase(&result, &cancel);
+        consumers.finish_unpersisted_migration(phase).await;
+        if let Err(error) = &result
+            && phase != CopyGenerationPhase::Cancelled
+        {
             consumers.record_migration_error(error).await;
         }
-        consumers.end_lifecycle().await;
+        if cancel.is_cancelled() {
+            consumers.end_cancelled_lifecycle().await;
+        } else {
+            consumers.end_lifecycle().await;
+        }
         result
     }
 

@@ -447,6 +447,21 @@ impl AppError {
         }
     }
 
+    /// 用户取消可以伴随队列收束，但仍需报告独立失败和未确认的请求。
+    pub(crate) fn is_copy_cancellation(&self) -> bool {
+        match self {
+            Self::CopyExecutionStopped { source, .. } => source.is_copy_cancellation(),
+            Self::CopyRootMetadataFailure { source, .. } => source.is_cancelled(),
+            Self::CopyEntryFailed { source, .. } | Self::CopyPhaseFailure { source, .. } => {
+                source.is_copy_cancellation()
+            }
+            Self::CopyPhaseFailures { source, additional } => {
+                source.is_copy_cancellation() && additional.iter().all(Self::is_copy_cancellation)
+            }
+            error => error.is_copy_stop_consequence(),
+        }
+    }
+
     /// 同一次根观察由 Arc 身份标识；组合错误的另一分支也可能已携带该失败。
     pub(crate) fn contains_copy_root_failure(&self, observed: &Arc<StorageError>) -> bool {
         match self {

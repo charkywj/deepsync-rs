@@ -21,10 +21,10 @@ use tokio_util::sync::CancellationToken;
 
 // 外部crate
 use app::config::SyncJobConfig;
-use app::prelude::{integrity_check, parse_bandwidth_string, rm, scan, sync};
+use app::prelude::{integrity_check, parse_bandwidth_string, rm, scan};
 #[cfg(feature = "remote")]
 use app::remote_sync::{send, serve};
-use app::sync::incremental_copy_changes;
+use app::sync::{incremental_copy_changes, sync_with_cancellation};
 use data_mover::redact_storage_url;
 use tracing::info;
 use utils::app_config::AppConfig;
@@ -168,6 +168,17 @@ fn prepare_job(job_type: &str, job_id: &str) -> Result<(String, bool)> {
 
 // ==================== 命令处理函数 ====================
 
+fn cancel_on_interrupt() -> (CancellationToken, tokio::task::JoinHandle<()>) {
+    let cancel = CancellationToken::new();
+    let signal_cancel = cancel.clone();
+    let signal = tokio::spawn(async move {
+        if ctrl_c().await.is_ok() {
+            signal_cancel.cancel();
+        }
+    });
+    (cancel, signal)
+}
+
 /// 处理扫描命令
 pub async fn scan_cmd(
     job_id: &str, path: &str, depth: u32, r#match: &Option<String>, exclude: &Option<String>, resume: bool,
@@ -188,13 +199,7 @@ pub async fn scan_cmd(
         return Err(CliError::InvalidParameter("扫描 --resume 需要启用 ClickHouse".into()));
     }
     let (job_dir, _) = prepare_job("scan", job_id)?;
-    let cancel = CancellationToken::new();
-    let signal_cancel = cancel.clone();
-    let signal = tokio::spawn(async move {
-        if ctrl_c().await.is_ok() {
-            signal_cancel.cancel();
-        }
-    });
+    let (cancel, signal) = cancel_on_interrupt();
     let result = scan(ScanRequest {
         resume,
         job_id,
@@ -321,9 +326,10 @@ pub async fn sync_cmd(
     }
 
     // ScanType 由 app 层自动判定（查数据库 base 表，fallback 文件系统）
-    sync(config).await?;
-
-    Ok(())
+    let (cancel, signal) = cancel_on_interrupt();
+    let result = sync_with_cancellation(config, cancel).await;
+    signal.abort();
+    result.map_err(Into::into)
 }
 
 /// Show the configuration file
