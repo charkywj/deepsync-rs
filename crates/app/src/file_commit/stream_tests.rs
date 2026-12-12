@@ -865,6 +865,7 @@ async fn cancelling_a_pending_checkpoint_stream_preserves_the_reason_and_unpubli
         .unwrap()
         .unwrap()
         .unwrap_err();
+    assert!(error.is_cancelled(), "{error}");
     let StorageError::Transfer(failure) = error else {
         panic!("expected native transfer failure");
     };

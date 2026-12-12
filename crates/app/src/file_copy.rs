@@ -267,6 +267,15 @@ pub(crate) async fn copy_versions<I: Iterator<Item = ObservedItem> + Send>(
         }
         let target_version = match result {
             Ok(version) => version,
+            Err(error) if error.is_cancelled() => {
+                return Err(first_failure.map_or_else(
+                    || error.into(),
+                    |source| AppError::ReportedCopyFailure {
+                        source: Box::new(source.into()),
+                        data_failed,
+                    },
+                ));
+            }
             Err(error) => {
                 if matches!(scope, VersionCopyScope::SelectedVersion { .. }) {
                     return Err(error.into());

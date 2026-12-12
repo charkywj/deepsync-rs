@@ -87,7 +87,7 @@ async fn precancelled_directory_queue_never_mutates_or_counts_unstarted_entries(
 }
 
 #[tokio::test]
-async fn directory_cancellation_aborts_idle_query_without_dropping_its_owner() -> TestResult {
+async fn directory_cancellation_waits_for_the_query_to_settle() -> TestResult {
     struct QueryDrop(Arc<Notify>);
     impl Drop for QueryDrop {
         fn drop(&mut self) {
@@ -99,13 +99,14 @@ async fn directory_cancellation_aborts_idle_query_without_dropping_its_owner() -
     let entered = Arc::new(Notify::new());
     let query_entered = entered.clone();
     let query_drop = dropped.clone();
-    let (sender, receiver) = mpsc::channel(1);
+    let (sender, receiver) = mpsc::channel::<CopyCatalogueEntry>(1);
+    let (release, released) = tokio::sync::oneshot::channel();
     let query = tokio::spawn(async move {
         let _guard = QueryDrop(query_drop);
         query_entered.notify_one();
-        pending::<()>().await;
+        released.await.map_err(|_| AppError::ScanWorkerStopped)?;
         drop(sender);
-        Ok(())
+        Err(DatabaseError::ScanCancelled.into())
     });
     let cancel = CancellationToken::new();
     let (_, execution) = execution(cancel.clone())?;
@@ -116,6 +117,8 @@ async fn directory_cancellation_aborts_idle_query_without_dropping_its_owner() -
         () = entered.notified() => {}
     }
     cancel.cancel();
+    assert!(timeout(Duration::from_millis(20), &mut operation).await.is_err());
+    release.send(()).map_err(|()| "owned query exited prematurely")?;
     let result = timeout(Duration::from_millis(300), operation).await?;
     assert!(
         matches!(result, Err(AppError::DatabaseError(DatabaseError::ScanCancelled))),
@@ -205,7 +208,7 @@ async fn directory_cancel_drains_started_writes_without_admitting_the_next_entry
     let (result, cancelled) = timeout(Duration::from_secs(2), async { tokio::join!(operation, cancelling) }).await?;
     cancelled?;
     assert!(
-        matches!(result, Err(AppError::DatabaseError(DatabaseError::ScanCancelled))),
+        matches!(result, Err(AppError::ReportedCopyFailure { .. })),
         "{result:?}"
     );
     assert_eq!(calls.load(Ordering::SeqCst), DIRECTORY_CONCURRENCY);

@@ -115,7 +115,7 @@ pub(super) async fn spawn_handlers(
                             () = cancel.cancelled() => {
                                 // 释放派发端背压；未开始的排队条目不生成复制失败。
                                 rx.close();
-                                let history_result = history.finish().await;
+                                let history_result = history.reported_failure();
                                 return combine_copy_results([failure.map_or(Ok(()), Err), history_result])
                                     .and(Err(StorageError::Cancelled.into()));
                             }
@@ -155,6 +155,14 @@ pub(super) async fn spawn_handlers(
                             .await
                             {
                                 Ok(()) => bc.broadcast(message.clone()).await?,
+                                Err(error) if error.is_copy_cancellation() => {
+                                    rx.close();
+                                    return combine_copy_results([
+                                        failure.map_or(Ok(()), Err),
+                                        history.reported_failure(),
+                                        Err(error),
+                                    ]);
+                                }
                                 Err(e) => {
                                     error!(
                                         "Handler {}: Failed to process new entry {:?}: {}",
@@ -214,6 +222,14 @@ pub(super) async fn spawn_handlers(
                             };
                             match result {
                                 Ok(()) => bc.broadcast(message.clone()).await?,
+                                Err(error) if error.is_copy_cancellation() => {
+                                    rx.close();
+                                    return combine_copy_results([
+                                        failure.map_or(Ok(()), Err),
+                                        history.reported_failure(),
+                                        Err(error),
+                                    ]);
+                                }
                                 Err(e) => {
                                     error!(
                                         "Handler {}: Failed to process changed entry {:?} (kind={}): {}",

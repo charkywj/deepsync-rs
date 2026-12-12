@@ -344,6 +344,7 @@ impl LocalCopyExecutor {
                 }
                 Ok(())
             }
+            Err(error) if error.is_copy_cancellation() => Err(error),
             Err(error) => {
                 error!(
                     "Receiver {}: CopyEntry failed {:?}: {}",

@@ -448,8 +448,9 @@ impl AppError {
     }
 
     /// 用户取消可以伴随队列收束，但仍需报告独立失败和未确认的请求。
-    pub(crate) fn is_copy_cancellation(&self) -> bool {
+    pub fn is_copy_cancellation(&self) -> bool {
         match self {
+            Self::ObservationScanCancelled => true,
             Self::CopyExecutionStopped { source, .. } => source.is_copy_cancellation(),
             Self::CopyRootMetadataFailure { source, .. } => source.is_cancelled(),
             Self::CopyEntryFailed { source, .. } | Self::CopyPhaseFailure { source, .. } => {

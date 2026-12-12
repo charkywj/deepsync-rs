@@ -418,7 +418,7 @@ impl Coordinator {
         if completion
             .result
             .as_ref()
-            .is_err_and(|error| error.storage_error().is_some_and(StorageError::is_cancelled))
+            .is_err_and(|error| error.is_copy_cancellation())
             && let Some(failure) = captured_failure(&completion.work.entry)
         {
             completion.result = Err(failure.into());
@@ -447,7 +447,7 @@ impl Coordinator {
         let cancelled_only = completion
             .result
             .as_ref()
-            .is_err_and(|error| error.storage_error().is_some_and(StorageError::is_cancelled));
+            .is_err_and(|error| error.is_copy_cancellation());
         if !cancelled_only && let Err(error) = running.executor.publish(completion).await {
             if error.is_reported_copy_failure() {
                 self.failure.get_or_insert(error);

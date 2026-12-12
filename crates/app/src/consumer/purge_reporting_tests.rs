@@ -139,9 +139,9 @@ async fn unversioned_whole_operation_failure_does_not_invent_version_details() -
 }
 
 #[test]
-fn cancellation_in_additional_version_preserves_cancel_semantics() -> Result<()> {
+fn cancellation_in_additional_version_does_not_hide_independent_purge_failures() -> Result<()> {
     let error = failure(Some("v1"), true)?;
-    assert!(error.storage_error().is_some_and(StorageError::is_cancelled));
+    assert!(!error.is_copy_cancellation());
     let normal = failure(Some("v1"), false)?;
     assert!(!normal.storage_error().is_some_and(StorageError::is_cancelled));
     Ok(())
