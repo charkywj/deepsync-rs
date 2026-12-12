@@ -1415,7 +1415,7 @@ mod tests {
         let stats = FullStats::new(
             JobType::Copy,
             "redaction".into(),
-            "terrasync sync /src s3://access:secret@bucket.host/prefix".into(),
+            "deepsync sync /src s3://access:secret@bucket.host/prefix".into(),
             "/tmp/app.log".into(),
         );
 

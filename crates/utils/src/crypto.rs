@@ -16,13 +16,14 @@ use crate::error::{Result, UtilsError};
 const PASSWORD_SALT_LENGTH: usize = 8;
 const ENCRYPTED_PASSWORD_LENGTH: usize = 73;
 
-/// 内置默认加密密钥（仅当 `TERRASYNC_CRYPTO_KEY` 环境变量未设置时使用）
-/// 生产环境应通过 `TERRASYNC_CRYPTO_KEY` 环境变量设置独立的密钥以提高安全性
+/// 内置默认加密密钥保持稳定，已有配置文件必须继续可解密。
 const DEFAULT_CRYPTO_SECRET: &str = "terrasync-secret-key";
 
 /// 获取当前有效的加密密钥
 fn crypto_secret() -> String {
-    std::env::var("TERRASYNC_CRYPTO_KEY").unwrap_or_else(|_| DEFAULT_CRYPTO_SECRET.to_string())
+    std::env::var("TERRASYNC_CRYPTO_KEY")
+        .or_else(|_| std::env::var("DEEPSYNC_CRYPTO_KEY"))
+        .unwrap_or_else(|_| DEFAULT_CRYPTO_SECRET.to_string())
 }
 
 pub struct CryptoUtil;
@@ -147,6 +148,10 @@ impl CryptoUtil {
 
     /// 解密配置文件中的密码
     pub fn decrypt_password(encrypted_password: &str) -> Result<String> {
+        Self::decrypt_password_with_secret(encrypted_password, &crypto_secret())
+    }
+
+    fn decrypt_password_with_secret(encrypted_password: &str, secret: &str) -> Result<String> {
         // 验证加密密码格式，如果长度不符合要求，直接返回原始密码
         if encrypted_password.len() != ENCRYPTED_PASSWORD_LENGTH {
             return Ok(encrypted_password.to_string());
@@ -185,8 +190,29 @@ impl CryptoUtil {
         original_encrypted.push_str(&remaining_password[pos + PASSWORD_SALT_LENGTH..]);
 
         // 使用盐值生成解密密钥
-        let key = Self::generate_key(&crypto_secret(), salt);
+        let key = Self::generate_key(secret, salt);
         Self::decrypt(&original_encrypted, &key)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn persisted_passwords_keep_the_legacy_default_secret() -> Result<()> {
+        assert_eq!(DEFAULT_CRYPTO_SECRET, "terrasync-secret-key");
+        let salt = "01234567";
+        let key = CryptoUtil::generate_key(DEFAULT_CRYPTO_SECRET, salt);
+        let ciphertext = CryptoUtil::encrypt("password", &key)?;
+        let mut stored = format!("0{ciphertext}");
+        stored.insert_str(1, salt);
+
+        assert_eq!(
+            CryptoUtil::decrypt_password_with_secret(&stored, DEFAULT_CRYPTO_SECRET)?,
+            "password"
+        );
+        Ok(())
     }
 }
 

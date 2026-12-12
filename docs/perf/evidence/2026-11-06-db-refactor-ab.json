@@ -207,7 +207,7 @@
   "raw_reports": [
     {
       "run": "complete-ab-20261106-090800",
-      "path": "/work/terrasync-db-refactor-evidence/remote-223-ab/complete-ab-20261106-090800/report.json",
+      "path": "/work/deepsync-db-refactor-evidence/remote-223-ab/complete-ab-20261106-090800/report.json",
       "sha256": "3655459ee856650b9f24478e545ba2363107cdbff213a56bfccd44ca7193bd77",
       "phase": "superseded_configuration",
       "concurrency": 8,
@@ -215,7 +215,7 @@
     },
     {
       "run": "complete-ab-20261106-123937",
-      "path": "/work/terrasync-db-refactor-evidence/remote-223-ab/complete-ab-20261106-123937/report.json",
+      "path": "/work/deepsync-db-refactor-evidence/remote-223-ab/complete-ab-20261106-123937/report.json",
       "sha256": "7dc3acaf48c73543789d8d80f530b36e63a06e9f071c0e10d18cb6212818338a",
       "phase": "unordered_pair_complete_requested_repeat",
       "concurrency": 16,
@@ -223,7 +223,7 @@
     },
     {
       "run": "complete-ab-20261106-135702",
-      "path": "/work/terrasync-db-refactor-evidence/remote-223-ab/complete-ab-20261106-135702/report.json",
+      "path": "/work/deepsync-db-refactor-evidence/remote-223-ab/complete-ab-20261106-135702/report.json",
       "sha256": "12d1825417da3b47a9f91b2ea53b62d9711d21ee34e54a12a634fc1f8c081cbf",
       "phase": "paused_by_user",
       "concurrency": 16,
@@ -262,5 +262,5 @@
     "throughput_conclusion": null
   },
   "pause_confirmed_owned_cli_running": 0,
-  "owned_source_fixture_retained_for_resume": "terrasync-db-native-perf-20261106-f00b92d0d1e7"
+  "owned_source_fixture_retained_for_resume": "deepsync-db-native-perf-20261106-f00b92d0d1e7"
 }

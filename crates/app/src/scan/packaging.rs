@@ -53,6 +53,7 @@ impl PackageFilter {
 }
 impl TraversalFilter for PackageFilter {
     fn resume_key(&self) -> Option<Vec<u8>> {
+        // Resume checkpoints persist this key. Keep the domain stable across renames.
         let mut key = b"terrasync-package-filter-v1\0".to_vec();
         key.extend(self.dsl.resume_key()?);
         key.push(u8::from(self.enabled));
@@ -92,4 +93,17 @@ fn date_name(name: &str) -> bool {
                     .is_some_and(|value| NaiveDate::parse_from_str(value, format).is_ok())
             })
     })
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::scan::source::WalkOptions;
+
+    #[test]
+    fn resume_filter_key_keeps_its_persisted_domain() {
+        let key = PackageFilter::new(&WalkOptions::default()).resume_key().unwrap();
+        assert!(key.starts_with(b"terrasync-package-filter-v1\0"));
+    }
 }

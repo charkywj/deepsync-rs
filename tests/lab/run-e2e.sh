@@ -10,8 +10,8 @@ require_s3_credentials
 repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 target_root="$(cargo metadata --format-version 1 --no-deps --manifest-path "$repo_root/Cargo.toml" | \
   python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')"
-binary="${TERRASYNC_BINARY:-$target_root/release/terrasync}"
-lab_root="/tmp/terrasync-lab/$run_id"
+binary="${DEEPSYNC_BINARY:-$target_root/release/deepsync}"
+lab_root="/tmp/deepsync-lab/$run_id"
 runtime_root="$lab_root/runtime"
 fixture_root="$lab_root/fixtures"
 mkdir -p "$runtime_root" "$fixture_root"
@@ -103,7 +103,7 @@ object_hash() {
   esac
 }
 
-run_terrasync() {
+run_deepsync() {
   (cd "$runtime_root" && "$binary" -c "$lab_root/config.toml" "$@")
 }
 
@@ -136,12 +136,12 @@ for source_backend in "${backends[@]}"; do
     case_id="${source_backend}-to-${destination_backend}"
     key="payload.txt"
     fixture="$fixture_root/$case_id.txt"
-    printf 'terrasync-%s-%s\n' "$run_id" "$case_id" > "$fixture"
+    printf 'deepsync-%s-%s\n' "$run_id" "$case_id" > "$fixture"
     expected_hash="$(sha256sum "$fixture" | cut -d' ' -f1)"
     put_fixture source "$source_backend" "$case_id" "$key" "$fixture"
     prepare_storage_root destination "$destination_backend" "$case_id"
 
-    run_terrasync sync --resume --id "lab-$case_id" \
+    run_deepsync sync --resume --id "lab-$case_id" \
       "$(storage_url source "$source_backend" "$case_id")" \
       "$(storage_url destination "$destination_backend" "$case_id")"
     actual_hash="$(object_hash destination "$destination_backend" "$case_id" "$key")"
@@ -149,10 +149,10 @@ for source_backend in "${backends[@]}"; do
       echo "$case_id checksum mismatch: expected=$expected_hash actual=$actual_hash" >&2
       exit 1
     }
-    verify_integrity_report run_terrasync integrity-check --id "lab-$case_id-quick" --quick \
+    verify_integrity_report run_deepsync integrity-check --id "lab-$case_id-quick" --quick \
       "$(storage_url source "$source_backend" "$case_id")" \
       "$(storage_url destination "$destination_backend" "$case_id")"
-    verify_integrity_report run_terrasync integrity-check --id "lab-$case_id-full" \
+    verify_integrity_report run_deepsync integrity-check --id "lab-$case_id-full" \
       "$(storage_url source "$source_backend" "$case_id")" \
       "$(storage_url destination "$destination_backend" "$case_id")"
     echo "$case_id full sync and integrity verified"
@@ -171,11 +171,11 @@ for backend in "${backends[@]}"; do
   printf 'added-%s\n' "$backend" > "$added"
   put_fixture source "$backend" "$case_id" existing.txt "$original"
   prepare_storage_root destination "$backend" "$case_id"
-  run_terrasync sync --resume --id "lab-$case_id" \
+  run_deepsync sync --resume --id "lab-$case_id" \
     "$(storage_url source "$backend" "$case_id")" "$(storage_url destination "$backend" "$case_id")"
   put_fixture source "$backend" "$case_id" existing.txt "$changed"
   put_fixture source "$backend" "$case_id" added.txt "$added"
-  run_terrasync sync --resume --id "lab-$case_id" \
+  run_deepsync sync --resume --id "lab-$case_id" \
     "$(storage_url source "$backend" "$case_id")" "$(storage_url destination "$backend" "$case_id")"
   [[ "$(object_hash destination "$backend" "$case_id" existing.txt)" == "$(sha256sum "$changed" | cut -d' ' -f1)" ]]
   [[ "$(object_hash destination "$backend" "$case_id" added.txt)" == "$(sha256sum "$added" | cut -d' ' -f1)" ]]
@@ -193,15 +193,15 @@ printf 'baseline\n' > "$scan_source/changed.txt"
 printf 'will-be-deleted\n' > "$scan_source/deleted.txt"
 printf 'will-be-renamed\n' > "$scan_source/renamed-from.txt"
 
-run_terrasync scan --id "$scan_job_id" "$scan_source"
+run_deepsync scan --id "$scan_job_id" "$scan_source"
 baseline_commit="$(committed_scan "$scan_job_id")"
 baseline_query="SELECT relative_path,size,mtime,current_state FROM $database_name.base_$scan_job_id FINAL ORDER BY relative_path"
 baseline_rows="$(clickhouse_query "$baseline_query")"
 
 printf 'changed\n' > "$scan_source/changed.txt"
 fault_log="$lab_root/$case_id/fault.log"
-if TERRASYNC_LAB_SCAN_FAIL_AFTER_EVENTS=1 \
-  run_terrasync scan --id "$scan_job_id" "$scan_source" >"$fault_log" 2>&1; then
+if DEEPSYNC_LAB_SCAN_FAIL_AFTER_EVENTS=1 \
+  run_deepsync scan --id "$scan_job_id" "$scan_source" >"$fault_log" 2>&1; then
   echo "incomplete incremental scan unexpectedly succeeded" >&2
   exit 1
 fi
@@ -226,7 +226,7 @@ after_fault_rows="$(clickhouse_query "$baseline_query")"
 printf 'new\n' > "$scan_source/new.txt"
 rm "$scan_source/deleted.txt"
 mv "$scan_source/renamed-from.txt" "$scan_source/renamed-to.txt"
-run_terrasync scan --id "$scan_job_id" "$scan_source"
+run_deepsync scan --id "$scan_job_id" "$scan_source"
 retry_commit="$(next_scan_commit "$scan_job_id" "$baseline_commit")"
 read -r retry_generation _ <<<"$retry_commit"
 wrong_generation_rows="$(clickhouse_query "SELECT count() FROM $database_name.base_$scan_job_id FINAL WHERE current_state != $retry_generation FORMAT TSVRaw")"
@@ -256,7 +256,7 @@ expected_events="$(printf '%s\t%s\n' changed.txt changed deleted.txt deleted new
   exit 1
 }
 
-run_terrasync scan --id "$scan_job_id" "$scan_source"
+run_deepsync scan --id "$scan_job_id" "$scan_source"
 next_scan_commit "$scan_job_id" "$retry_commit" >/dev/null
 echo "incremental scan generation failure/retry barrier verified"
 
@@ -267,11 +267,11 @@ rename_fixture="$fixture_root/$case_id.txt"
 printf 'rename-on-nfs41\n' > "$rename_fixture"
 put_fixture source nfs41 "$case_id" renamed-from.txt "$rename_fixture"
 rename_source="$(storage_url source nfs41 "$case_id")"
-run_terrasync scan --id "$rename_job_id" "$rename_source"
+run_deepsync scan --id "$rename_job_id" "$rename_source"
 rename_baseline="$(committed_scan "$rename_job_id")"
 ssh_lab_root "$LAB_SOURCE_MGMT" \
   "mv '$LAB_NFS41_EXPORT/ci/$run_id/$case_id/source/renamed-from.txt' '$LAB_NFS41_EXPORT/ci/$run_id/$case_id/source/renamed-to.txt'"
-run_terrasync scan --id "$rename_job_id" "$rename_source"
+run_deepsync scan --id "$rename_job_id" "$rename_source"
 next_scan_commit "$rename_job_id" "$rename_baseline" >/dev/null
 rename_events="$(clickhouse_query "SELECT relative_path,operation_type,comment FROM $database_name.incremental_$rename_job_id FINAL FORMAT TSVRaw")"
 [[ "$rename_events" == $'renamed-to.txt\trename\trenamed-from.txt' ]] || {
@@ -285,7 +285,7 @@ case_id="local-filter"
 mkdir -p "$lab_root/$case_id/source" "$lab_root/$case_id/destination"
 printf 'included\n' > "$lab_root/$case_id/source/included.txt"
 printf 'excluded\n' > "$lab_root/$case_id/source/excluded.txt"
-run_terrasync sync --resume --id lab-local-filter --exclude 'name=="excluded.txt"' \
+run_deepsync sync --resume --id lab-local-filter --exclude 'name=="excluded.txt"' \
   "$lab_root/$case_id/source" "$lab_root/$case_id/destination"
 test -f "$lab_root/$case_id/destination/included.txt"
 test ! -e "$lab_root/$case_id/destination/excluded.txt"

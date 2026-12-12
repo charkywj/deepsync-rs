@@ -1,4 +1,4 @@
-//! TerraSync 会话的目录页及编号，不属于存储后端。
+//! DeepSync 会话的目录页及编号，不属于存储后端。
 use serde::{Deserialize, Serialize};
 use task_model::observation::ObservedItem;
 /// 带 NDX 编号的 entry

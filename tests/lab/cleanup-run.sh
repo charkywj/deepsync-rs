@@ -9,7 +9,7 @@ database_name="$(clickhouse_database_name "$run_id")"
 clickhouse_query "DROP DATABASE IF EXISTS $database_name" || true
 
 for host in "$LAB_SOURCE_MGMT" "$LAB_DEST_MGMT" "$LAB_WORKER_MGMT"; do
-  ssh_lab "$host" "rm -rf -- '/var/lib/terrasync-ci/$run_id'"
+  ssh_lab "$host" "rm -rf -- '/var/lib/deepsync-ci/$run_id'"
 done
 
 if [[ -n "${LAB_S3_ACCESS_KEY:-}" && -n "${LAB_S3_SECRET_KEY:-}" ]]; then
@@ -21,7 +21,7 @@ if [[ -n "${LAB_S3_ACCESS_KEY:-}" && -n "${LAB_S3_SECRET_KEY:-}" ]]; then
   done
 fi
 
-rm -rf -- "/tmp/terrasync-lab/$run_id"
+rm -rf -- "/tmp/deepsync-lab/$run_id"
 
 for host in "$LAB_SOURCE_MGMT" "$LAB_DEST_MGMT"; do
   ssh_lab_root "$host" \

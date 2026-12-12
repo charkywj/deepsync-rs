@@ -205,7 +205,7 @@ impl ClusterScanStore {
                 .all(|name| columns.iter().any(|column| column == name))
         {
             return Err(DatabaseError::ConfigError(
-                "ClickHouse base table belongs to an incompatible schema; use a dedicated TerraSync database".into(),
+                "ClickHouse base table belongs to an incompatible schema; use a dedicated DeepSync database".into(),
             ));
         }
 

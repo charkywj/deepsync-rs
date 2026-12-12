@@ -1,8 +1,8 @@
-# Terrasync License 使用指南
+# Deepsync License 使用指南
 
 ## 概述
 
-Terrasync 使用离线 license 授权系统。License 文件（JSON 格式）包含被授权人信息、有效期和机器绑定信息。License 有**激活有效期**，签发后必须在规定时间内完成激活，过期后 license 文件将无法再被激活。
+Deepsync 使用离线 license 授权系统。License 文件（JSON 格式）包含被授权人信息、有效期和机器绑定信息。License 有**激活有效期**，签发后必须在规定时间内完成激活，过期后 license 文件将无法再被激活。
 
 ---
 
@@ -24,7 +24,7 @@ cargo build -p licensing --features generate --release
 输出：
 - `keys/private.key` — 私钥（**妥善保管，不要泄露**）
 - `keys/public.key` — 公钥
-- 终端会输出 Rust 代码片段，需要复制到 `licensing/src/keys.rs` 并重新编译 terrasync
+- 终端会输出 Rust 代码片段，需要复制到 `licensing/src/keys.rs` 并重新编译 deepsync
 
 ### 3. 签发 License
 
@@ -125,7 +125,7 @@ License 有一个**激活有效期**（`activation_window_days`），默认 7 �
 
 1. 运行 `license-gen keygen --output ./new-keys/`
 2. 将输出的 Rust 代码片段更新到 `licensing/src/keys.rs`
-3. 重新编译 terrasync
+3. 重新编译 deepsync
 4. 旧密钥签发的 license 将无法通过新版本的验证
 5. 需要用新密钥重新签发所有 license
 
@@ -141,9 +141,9 @@ License 有一个**激活有效期**（`activation_window_days`），默认 7 �
 
 将 `license.json` 放置在以下位置之一（按优先级排序）：
 
-1. **CLI 参数指定**：`terrasync --license /path/to/license.json scan ...`
+1. **CLI 参数指定**：`deepsync --license /path/to/license.json scan ...`
 2. **配置文件指定**：在 TOML 配置文件中设置 `[license] path = "/path/to/license.json"`
-3. **可执行文件同目录**：将 `license.json` 放在 terrasync 二进制文件旁边
+3. **可执行文件同目录**：将 `license.json` 放在 deepsync 二进制文件旁边
 4. **当前工作目录**：将 `license.json` 放在运行命令的目录下
 
 ### 3. 激活 License
@@ -151,7 +151,7 @@ License 有一个**激活有效期**（`activation_window_days`），默认 7 �
 首次使用前，必须在目标机器上执行激活：
 
 ```bash
-terrasync activate --license /path/to/license.json
+deepsync activate --license /path/to/license.json
 ```
 
 成功输出：
@@ -165,11 +165,11 @@ License activated successfully.
 
 ### 4. 正常使用
 
-激活后，正常使用 terrasync 命令即可：
+激活后，正常使用 deepsync 命令即可：
 
 ```bash
-terrasync scan --id my_scan /path/to/dir
-terrasync sync --id my_sync /src /dest
+deepsync scan --id my_scan /path/to/dir
+deepsync sync --id my_sync /src /dest
 ```
 
 程序启动时会自动验证 license。
@@ -188,7 +188,7 @@ License 文件未找到。请检查：
 
 License 尚未在当前机器上激活。请执行：
 ```bash
-terrasync activate --license /path/to/license.json
+deepsync activate --license /path/to/license.json
 ```
 
 ### "Activation window expired"

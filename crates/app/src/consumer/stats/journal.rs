@@ -137,6 +137,7 @@ pub(crate) fn records(events: &[DiagnosticEvent]) -> Result<Vec<NotificationReco
 pub(crate) fn batch(rows: &[NotificationRecord]) -> Result<DiagnosticBatch> {
     let mut events = Vec::with_capacity(rows.len());
     let mut identity = blake3::Hasher::new();
+    // 回调批次身份会持久化，不能随产品命名变更。
     identity.update(b"terrasync/diagnostic-page/v1\0");
     for row in rows {
         let event: DiagnosticEvent = serde_json::from_str(row.payload_json())?;

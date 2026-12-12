@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Terrasync 日志分析工具
+Deepsync 日志分析工具
 
 从海量 trace 日志中提取最小有用集合，便于问题分析和定位。
 
@@ -543,7 +543,7 @@ def write_output(
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Terrasync 日志分析工具 - 从海量 trace 日志中提取最小有用集合",
+        description="Deepsync 日志分析工具 - 从海量 trace 日志中提取最小有用集合",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 示例:

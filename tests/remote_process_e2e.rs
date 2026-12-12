@@ -1,6 +1,6 @@
 //! 进程级 Sender↔Receiver 握手端到端验证 (#18)
 //!
-//! 起两个真实 `terrasync` 子进程（Receiver `serve` + Sender `sync --remote`），
+//! 起两个真实 `deepsync` 子进程（Receiver `serve` + Sender `sync --remote`），
 //! 通过真实 loopback QUIC 连接完成版本/能力协商握手与全量文件同步 —— 与
 //! `crates/transport/tests/quic_roundtrip.rs` 的同进程握手测试不同，这里是两个
 //! 独立的 OS 进程。
@@ -11,7 +11,7 @@
 //! 编译期常量，无法让单一真实进程谎报旧版本，因此本测试只做 happy-path
 //! （版本兼容 → 握手 Accepted → 全量同步成功）。
 //!
-//! 运行：`cargo test -p terrasync-rs --test remote_process_e2e -- --nocapture`
+//! 运行：`cargo test -p deepsync-rs --test remote_process_e2e -- --nocapture`
 
 #![cfg(feature = "remote")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -203,7 +203,7 @@ fn test_remote_process_e2e_handshake_and_sync() {
 
     let port = free_loopback_port();
     let listen_addr = format!("127.0.0.1:{port}");
-    let bin_path = cargo_bin("terrasync");
+    let bin_path = cargo_bin("deepsync");
 
     // ── 启动 Receiver 进程（目标端） ──
     let mut receiver_child = StdCommand::new(&bin_path)
@@ -302,7 +302,7 @@ fn test_remote_process_e2e_dir_mtime_preserved() {
     let fake_manifest_dir = tmp_path.join("fake_manifest");
     let port = free_loopback_port();
     let listen_addr = format!("127.0.0.1:{port}");
-    let bin_path = cargo_bin("terrasync");
+    let bin_path = cargo_bin("deepsync");
 
     let mut receiver_child = StdCommand::new(&bin_path)
         .env("CARGO_MANIFEST_DIR", &fake_manifest_dir)
@@ -375,7 +375,7 @@ fn test_remote_process_e2e_correct_token_succeeds() {
 
     let port = free_loopback_port();
     let listen_addr = format!("127.0.0.1:{port}");
-    let bin_path = cargo_bin("terrasync");
+    let bin_path = cargo_bin("deepsync");
 
     const TOKEN: &str = "correct-token-e2e";
 
@@ -455,7 +455,7 @@ fn test_remote_process_e2e_wrong_token_rejected() {
 
     let port = free_loopback_port();
     let listen_addr = format!("127.0.0.1:{port}");
-    let bin_path = cargo_bin("terrasync");
+    let bin_path = cargo_bin("deepsync");
 
     let mut receiver_child = StdCommand::new(&bin_path)
         .env("CARGO_MANIFEST_DIR", &fake_manifest_dir)
@@ -567,7 +567,7 @@ fn test_remote_process_e2e_large_multi_chunk_file_mux() {
 
     let port = free_loopback_port();
     let listen_addr = format!("127.0.0.1:{port}");
-    let bin_path = cargo_bin("terrasync");
+    let bin_path = cargo_bin("deepsync");
 
     let mut receiver_child = StdCommand::new(&bin_path)
         .env("CARGO_MANIFEST_DIR", &fake_manifest_dir)
@@ -662,7 +662,7 @@ fn test_remote_process_e2e_credit_window_large_file_no_deadlock() {
 
     let port = free_loopback_port();
     let listen_addr = format!("127.0.0.1:{port}");
-    let bin_path = cargo_bin("terrasync");
+    let bin_path = cargo_bin("deepsync");
 
     let mut receiver_child = StdCommand::new(&bin_path)
         .env("CARGO_MANIFEST_DIR", &fake_manifest_dir)
@@ -744,7 +744,7 @@ fn test_remote_process_e2e_without_delete_target_keeps_orphan() {
 
     let port = free_loopback_port();
     let listen_addr = format!("127.0.0.1:{port}");
-    let bin_path = cargo_bin("terrasync");
+    let bin_path = cargo_bin("deepsync");
 
     let mut receiver_child = StdCommand::new(&bin_path)
         .env("CARGO_MANIFEST_DIR", &fake_manifest_dir)
@@ -816,7 +816,7 @@ fn test_remote_process_e2e_delete_target_removes_orphan() {
 
     let port = free_loopback_port();
     let listen_addr = format!("127.0.0.1:{port}");
-    let bin_path = cargo_bin("terrasync");
+    let bin_path = cargo_bin("deepsync");
 
     let mut receiver_child = StdCommand::new(&bin_path)
         .env("CARGO_MANIFEST_DIR", &fake_manifest_dir)
@@ -887,7 +887,7 @@ fn test_remote_process_e2e_delete_target_preserves_existing_subdir() {
     let config_path = tmp_path.join("config.toml");
     fs::write(&config_path, "[database]\nenabled = false\n").expect("write config");
     let fake_manifest_dir = tmp_path.join("fake_manifest");
-    let bin_path = cargo_bin("terrasync");
+    let bin_path = cargo_bin("deepsync");
 
     // ── 第一轮：无 --delete-target，把含子目录的数据集播种到 dest ──
     let port = free_loopback_port();
@@ -1064,7 +1064,7 @@ fn test_remote_process_e2e_delta_sync_transfers_changed_content() {
         let config_path = tmp_path.join("config.toml");
         fs::write(&config_path, "[database]\nenabled = false\n").expect("write config");
         let fake_manifest_dir = tmp_path.join("fake_manifest");
-        let bin_path = cargo_bin("terrasync");
+        let bin_path = cargo_bin("deepsync");
 
         // ── 第一轮：全量播种 dest ──
         let port = free_loopback_port();
@@ -1238,7 +1238,7 @@ fn test_remote_process_e2e_delta_size_threshold_downgrades_to_full() {
     let config_path = tmp_path.join("config.toml");
     fs::write(&config_path, "[database]\nenabled = false\n").expect("write config");
     let fake_manifest_dir = tmp_path.join("fake_manifest");
-    let bin_path = cargo_bin("terrasync");
+    let bin_path = cargo_bin("deepsync");
 
     // ── 第一轮：全量播种 dest（不带 --delta-size-threshold，与阈值降级测试无关） ──
     let port = free_loopback_port();
@@ -1386,7 +1386,7 @@ fn test_remote_process_e2e_symlink_synced() {
 
     let port = free_loopback_port();
     let listen_addr = format!("127.0.0.1:{port}");
-    let bin_path = cargo_bin("terrasync");
+    let bin_path = cargo_bin("deepsync");
 
     let mut receiver_child = StdCommand::new(&bin_path)
         .env("CARGO_MANIFEST_DIR", &fake_manifest_dir)
@@ -1490,7 +1490,7 @@ fn test_remote_process_e2e_resume_after_sender_kill() {
     let config_path = tmp_path.join("config.toml");
     fs::write(&config_path, "[database]\nenabled = false\n").expect("write config");
     let fake_manifest_dir = tmp_path.join("fake_manifest");
-    let bin_path = cargo_bin("terrasync");
+    let bin_path = cargo_bin("deepsync");
 
     // ── 第一轮：限速 + 中途 kill Sender ──
     let port = free_loopback_port();
@@ -1627,7 +1627,7 @@ fn test_remote_process_e2e_receiver_killed_sender_exits_nonzero() {
     let config_path = tmp_path.join("config.toml");
     fs::write(&config_path, "[database]\nenabled = false\n").expect("write config");
     let fake_manifest_dir = tmp_path.join("fake_manifest");
-    let bin_path = cargo_bin("terrasync");
+    let bin_path = cargo_bin("deepsync");
 
     let port = free_loopback_port();
     let listen_addr = format!("127.0.0.1:{port}");
@@ -1720,7 +1720,7 @@ fn test_remote_process_e2e_uid_gid_preserved() {
 
     let port = free_loopback_port();
     let listen_addr = format!("127.0.0.1:{port}");
-    let bin_path = cargo_bin("terrasync");
+    let bin_path = cargo_bin("deepsync");
 
     let mut receiver_child = StdCommand::new(&bin_path)
         .env("CARGO_MANIFEST_DIR", &fake_manifest_dir)
@@ -1832,7 +1832,7 @@ fn test_remote_process_e2e_partial_failure_exit_zero_with_nonzero_report() {
 
     let port = free_loopback_port();
     let listen_addr = format!("127.0.0.1:{port}");
-    let bin_path = cargo_bin("terrasync");
+    let bin_path = cargo_bin("deepsync");
 
     let mut receiver_child = StdCommand::new(&bin_path)
         .env("CARGO_MANIFEST_DIR", &fake_manifest_dir)

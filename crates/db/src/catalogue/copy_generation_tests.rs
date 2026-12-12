@@ -384,7 +384,7 @@ async fn root_raw_column_roundtrips_large_values_without_consuming_descriptor_bu
     let mock = Mock::new();
     let database = database(&mock)?;
     let mut generation = prior("root-raw", true, CopyGenerationPhase::Prepared, true);
-    generation.request.binding.source.namespace = "terrasync-fixture".into();
+    generation.request.binding.source.namespace = "deepsync-fixture".into();
     let root = observation(
         BackendKind::Local,
         "".into(),
@@ -463,7 +463,7 @@ async fn invalid_root_snapshot_does_not_change_terminal_phase_or_revision() -> R
     let mock = Mock::new();
     let database = database(&mock)?;
     let mut generation = prior("root-invalid", true, CopyGenerationPhase::Prepared, true);
-    generation.request.binding.source.namespace = "terrasync-fixture".into();
+    generation.request.binding.source.namespace = "deepsync-fixture".into();
     {
         let mut lifecycle = database.generation_lifecycle.lock().await;
         lifecycle.commit_result = Some(GenerationCommitResult::Committed);
@@ -532,7 +532,7 @@ async fn invalid_root_input_cannot_close_or_retire_a_source_deleting_baseline() 
         for (snapshot, encoded) in &inputs {
             let mock = Mock::new();
             let (database, mut generation) = retirement_fixture(&mock).await?;
-            generation.request.binding.source.namespace = "terrasync-fixture".into();
+            generation.request.binding.source.namespace = "deepsync-fixture".into();
             database.generation_lifecycle.lock().await.copy_generation = Some(generation.clone());
             // 不提供任何 SQL 响应：输入验证必须早于 base 关闭、查询或删除。
             let result = database.finish_copy_generation(phase, Some(snapshot.clone())).await;

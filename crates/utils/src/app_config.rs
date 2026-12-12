@@ -605,7 +605,7 @@ username = "default"
             dsn: "http://dsn-user:dsn-secret@clickhouse.internal".to_string(),
             dial_timeout: 10,
             read_timeout: 30,
-            database: "terrasync".to_string(),
+            database: "deepsync".to_string(),
             username: "writer".to_string(),
             password: Some("decrypted-secret".to_string()),
         };

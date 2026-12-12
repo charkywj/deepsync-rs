@@ -19,6 +19,7 @@ pub type CommitCallback = Arc<dyn Fn(u64, u64) + Send + Sync>;
 /// 状态文件子目录（位于 `job_dir` 下）
 const RESUME_SUBDIR: &str = "byte_resume";
 /// `.part` 临时文件后缀
+// 临时文件属于续传状态，文件名需跨二进制改名保持稳定。
 const PART_SUFFIX: &str = ".terrasync-part";
 /// 状态格式版本（不兼容变更时 +1，旧状态作废）
 const STATE_VERSION: u32 = 1;
@@ -336,7 +337,8 @@ mod tests {
     #[test]
     fn part_path_appends_suffix() {
         let p = part_path_for(Path::new("a/b/big.bin"));
-        assert_eq!(p.to_string_lossy(), format!("a/b/big.bin{PART_SUFFIX}"));
+        assert_eq!(p.to_string_lossy(), "a/b/big.bin.terrasync-part");
+        assert_eq!(PART_SUFFIX, ".terrasync-part");
     }
 
     #[tokio::test]

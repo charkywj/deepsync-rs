@@ -291,7 +291,7 @@ read_timeout = 60
 
 
 def run(shards):
-    binary = Path(os.environ["LAB_TERRASYNC_BIN"]).resolve(strict=True)
+    binary = Path(os.environ["LAB_DEEPSYNC_BIN"]).resolve(strict=True)
     logs = Path(os.environ["LAB_TAKEOVER_LOG_DIR"]).resolve()
     logs.mkdir(parents=True, exist_ok=False)
     selected_gate = None

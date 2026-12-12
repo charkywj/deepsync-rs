@@ -73,7 +73,7 @@ def inside(arguments):
     stopped = threading.Event()
     lock = threading.Lock()
     state = {"mode": "normal", "active": 0, "requests": 0, "writes": 0, "data_get": 0}
-    with tempfile.TemporaryDirectory(prefix="terrasync-worker-cancel-") as directory:
+    with tempfile.TemporaryDirectory(prefix="deepsync-worker-cancel-") as directory:
         root = Path(directory)
         source = root / "source"
         source.mkdir()

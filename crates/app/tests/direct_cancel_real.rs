@@ -32,11 +32,11 @@ async fn close_real_quic_during_direct_transfer() -> TestResult {
 
 async fn run() -> TestResult {
     let _ = default_provider().install_default();
-    let address = env::var("TERRASYNC_CANCEL_ADDRESS")?.parse()?;
-    let cert = fs::read(env::var("TERRASYNC_CANCEL_CERT")?).await?;
-    let token = fs::read_to_string(env::var("TERRASYNC_CANCEL_TOKEN_FILE")?).await?;
-    let source_path = env::var("TERRASYNC_CANCEL_SOURCE")?;
-    let trigger = env::var("TERRASYNC_CANCEL_TRIGGER")?;
+    let address = env::var("DEEPSYNC_CANCEL_ADDRESS")?.parse()?;
+    let cert = fs::read(env::var("DEEPSYNC_CANCEL_CERT")?).await?;
+    let token = fs::read_to_string(env::var("DEEPSYNC_CANCEL_TOKEN_FILE")?).await?;
+    let source_path = env::var("DEEPSYNC_CANCEL_SOURCE")?;
+    let trigger = env::var("DEEPSYNC_CANCEL_TRIGGER")?;
     let source = Path::new(&source_path);
     let storage = create_storage(
         source

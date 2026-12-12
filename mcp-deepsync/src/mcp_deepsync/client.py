@@ -1,4 +1,4 @@
-"""Async HTTP client wrapper for rust-terrasync Web API."""
+"""Async HTTP client wrapper for rust-deepsync Web API."""
 
 from __future__ import annotations
 
@@ -10,13 +10,13 @@ import httpx
 from .config import Settings
 
 
-class TerrasyncClient:
-    """Wraps httpx.AsyncClient with unified error handling for the terrasync API."""
+class DeepsyncClient:
+    """Wraps httpx.AsyncClient with unified error handling for the deepsync API."""
 
     def __init__(self, settings: Settings) -> None:
-        self._base_url = settings.terrasync_api_url
-        self._timeout = settings.terrasync_api_timeout
-        self._long_timeout = settings.terrasync_long_timeout
+        self._base_url = settings.deepsync_api_url
+        self._timeout = settings.deepsync_api_timeout
+        self._long_timeout = settings.deepsync_long_timeout
         self._client: httpx.AsyncClient | None = None
 
     async def _ensure_client(self) -> httpx.AsyncClient:
@@ -56,7 +56,7 @@ class TerrasyncClient:
         try:
             resp = await client.request(method, path, params=params, json=json_body)
         except httpx.ConnectError:
-            raise APIError(f"Cannot connect to terrasync API at {self._base_url}. Is the service running?")
+            raise APIError(f"Cannot connect to deepsync API at {self._base_url}. Is the service running?")
         except httpx.TimeoutException:
             raise APIError(f"Request timed out after {self._timeout}s. The operation may still be running server-side.")
 
@@ -79,4 +79,4 @@ class TerrasyncClient:
 
 
 class APIError(Exception):
-    """Raised when the terrasync API returns an error or is unreachable."""
+    """Raised when the deepsync API returns an error or is unreachable."""

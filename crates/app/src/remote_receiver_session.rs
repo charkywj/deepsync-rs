@@ -1950,7 +1950,7 @@ mod tests {
         let dest_storage = create_storage(dest_dir.path().to_str().unwrap(), None, true)
             .await
             .unwrap();
-        let escape_name = format!("terrasync-unsafe-{}", std::process::id());
+        let escape_name = format!("deepsync-unsafe-{}", std::process::id());
         let escape_path = PathBuf::from("..").join(&escape_name);
         let page = DirPageResult {
             dir_path: String::new(),

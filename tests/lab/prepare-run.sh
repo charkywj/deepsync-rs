@@ -7,7 +7,7 @@ validate_run_id "$run_id"
 require_s3_credentials
 
 for host in "$LAB_SOURCE_MGMT" "$LAB_DEST_MGMT" "$LAB_WORKER_MGMT"; do
-  ssh_lab "$host" "mkdir -p /var/lib/terrasync-ci/$run_id"
+  ssh_lab "$host" "mkdir -p /var/lib/deepsync-ci/$run_id"
 done
 
 for host in "$LAB_SOURCE_MGMT" "$LAB_DEST_MGMT"; do

@@ -60,7 +60,7 @@
 ## 证据与待办
 
 汇总：[JSON](evidence/2026-11-06-db-refactor-ab.json)、[CSV](evidence/2026-11-06-db-refactor-ab.csv)。JSON 同时保存原始报告路径与 SHA-256。
-完整日志、曲线采样、各阶段资源值、环境快照和驱动副本位于 `/work/terrasync-db-refactor-evidence/remote-223-ab/`：
+完整日志、曲线采样、各阶段资源值、环境快照和驱动副本位于 `/work/deepsync-db-refactor-evidence/remote-223-ab/`：
 
 - `complete-ab-20261106-090800/`：8／8192 诊断，7 次完整执行。
 - `complete-ab-20261106-123937/`：16／100000 首轮 NoDB 完整 A/B。

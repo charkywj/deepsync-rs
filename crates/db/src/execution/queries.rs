@@ -191,6 +191,7 @@ mod tests {
 
     #[test]
     fn query_tags_isolate_databases_and_jobs_without_distinguishing_credentials() {
+        assert_eq!(job_query_prefix("db", "job"), "terrasync-scan-c40743f5eb2bb5c4-");
         assert_eq!(job_query_prefix("db", "job"), job_query_prefix("db", "job"));
         assert_ne!(job_query_prefix("db", "job"), job_query_prefix("other_db", "job"));
         assert_ne!(job_query_prefix("db", "job"), job_query_prefix("db", "other_job"));

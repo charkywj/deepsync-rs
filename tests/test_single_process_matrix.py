@@ -40,11 +40,11 @@ class SingleProcessMatrixTest(unittest.TestCase):
                 })
         return {
             "schema_version": 1,
-            "repository": "JayTsu-sh/terrasync-rs",
+            "repository": "JayTsu-sh/deepsync-rs",
             "exact_commit": "a" * 40,
             "dependency_commits": {"data-mover-rs": "b" * 40},
             "run_id": "release-matrix-test",
-            "mode": "terrasync_single_process",
+            "mode": "deepsync_single_process",
             "cleanup": {"hdfs": "passed", "s3_dxn": "passed"},
             "cells": cells,
         }
@@ -88,9 +88,9 @@ class SingleProcessMatrixTest(unittest.TestCase):
 
     def test_explicit_cifs_deferral_allows_only_the_non_cifs_product(self):
         report = self.report()
-        active_profiles = [profile for profile in self.profiles if profile != "cifs_fas2750"]
+        active_profiles = [profile for profile in self.profiles if profile != "cifs_dxn"]
         report["profiles"] = active_profiles
-        report["deferred_profiles"] = ["cifs_fas2750"]
+        report["deferred_profiles"] = ["cifs_dxn"]
         report["cells"] = [
             cell
             for cell in report["cells"]
@@ -100,7 +100,7 @@ class SingleProcessMatrixTest(unittest.TestCase):
 
     def test_subset_without_explicit_cifs_deferral_is_rejected(self):
         report = self.report()
-        active_profiles = [profile for profile in self.profiles if profile != "cifs_fas2750"]
+        active_profiles = [profile for profile in self.profiles if profile != "cifs_dxn"]
         report["profiles"] = active_profiles
         report["cells"] = [
             cell
@@ -112,9 +112,9 @@ class SingleProcessMatrixTest(unittest.TestCase):
 
     def test_validator_cli_reports_explicit_cifs_deferral(self):
         report = self.report()
-        active_profiles = [profile for profile in self.profiles if profile != "cifs_fas2750"]
+        active_profiles = [profile for profile in self.profiles if profile != "cifs_dxn"]
         report["profiles"] = active_profiles
-        report["deferred_profiles"] = ["cifs_fas2750"]
+        report["deferred_profiles"] = ["cifs_dxn"]
         report["cells"] = [
             cell
             for cell in report["cells"]
@@ -129,7 +129,7 @@ class SingleProcessMatrixTest(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
-        self.assertIn("7 profiles, 49 independent cells, deferred=cifs_fas2750", result.stdout)
+        self.assertIn("7 profiles, 49 independent cells, deferred=cifs_dxn", result.stdout)
 
     def test_each_cell_requires_independent_artifact_identity(self):
         report = self.report()
@@ -141,14 +141,14 @@ class SingleProcessMatrixTest(unittest.TestCase):
         runner = (ROOT / "tests" / "lab" / "run-single-process-matrix.sh").read_text(encoding="utf-8")
         workflow = (ROOT / ".github" / "workflows" / "nightly.yml").read_text(encoding="utf-8")
         release = (ROOT / ".github" / "workflows" / "release-validation.yml").read_text(encoding="utf-8")
-        self.assertIn("profiles=(local nfs3 nfs40 nfs41 cifs_fas2750 s3_standard s3_dxn hdfs)", runner)
+        self.assertIn("profiles=(local nfs3 nfs40 nfs41 cifs_dxn s3_standard s3_dxn hdfs)", runner)
         self.assertIn("run-single-process-matrix.sh", workflow)
         self.assertIn("run-single-process-matrix.sh", release)
         self.assertNotIn("continue-on-error", workflow)
-        self.assertNotIn("run_terrasync sync", runner)
-        self.assertNotIn("run_terrasync integrity-check", runner)
+        self.assertNotIn("run_deepsync sync", runner)
+        self.assertNotIn("run_deepsync integrity-check", runner)
         self.assertIn("single_process_matrix", runner)
-        self.assertNotIn("terrasync rm", runner)
+        self.assertNotIn("deepsync rm", runner)
         self.assertIn('if [[ "$source" == "local" ]]; then', runner)
         self.assertIn('mkdir -p "$source_root"', runner)
         self.assertIn('if [[ "$destination" == "local" ]]; then', runner)
@@ -158,7 +158,7 @@ class SingleProcessMatrixTest(unittest.TestCase):
         self.assertIn("printf '%s/%s/%s?%s'", runner)
         self.assertIn("TS_SINGLE_DEFER_CIFS", runner)
         self.assertIn("deferred_profiles", runner)
-        self.assertIn("TS-SINGLE 49-cell matrix (CIFS deferred)", workflow)
+        self.assertIn("TS-SINGLE 49-cell matrix (DXN CIFS deferred)", workflow)
         self.assertTrue(VALIDATOR_PATH.stat().st_mode & 0o111)
         self.assertTrue((ROOT / "tests" / "lab" / "run-single-process-matrix.sh").stat().st_mode & 0o111)
 

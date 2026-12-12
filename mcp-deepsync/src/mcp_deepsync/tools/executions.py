@@ -6,10 +6,10 @@ import json
 
 from mcp.server.fastmcp import FastMCP
 
-from ..client import APIError, TerrasyncClient
+from ..client import APIError, DeepsyncClient
 
 
-def register(mcp: FastMCP, client: TerrasyncClient) -> None:
+def register(mcp: FastMCP, client: DeepsyncClient) -> None:
 
     @mcp.tool()
     async def execution_query(

@@ -91,7 +91,7 @@ pub(super) async fn run(request: ScanRequest<'_>, config: AppConfig) -> Result<(
 fn streaming_order() -> TraversalOrder {
     // 仅实验构建可选择 Blocks 不落库基准；产品的非续扫路径始终使用 Unordered。
     #[cfg(feature = "lab-fault-injection")]
-    if std::env::var("TERRASYNC_LAB_SCAN_STREAM_ORDER").as_deref() == Ok("blocks") {
+    if std::env::var("DEEPSYNC_LAB_SCAN_STREAM_ORDER").as_deref() == Ok("blocks") {
         return TraversalOrder::Blocks;
     }
     TraversalOrder::Unordered

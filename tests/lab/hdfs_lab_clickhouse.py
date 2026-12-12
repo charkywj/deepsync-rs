@@ -20,8 +20,8 @@ from contextlib import closing, suppress
 from xml.sax.saxutils import escape
 
 _HOST = "127.0.0.1"
-_USER = "terrasync_lab"
-_DATABASE = "terrasync_lab"
+_USER = "deepsync_lab"
+_DATABASE = "deepsync_lab"
 _SETUP_SECONDS = 20
 _IO_SECONDS = 0.5
 _POLL_SECONDS = 0.1

@@ -295,3 +295,29 @@ impl ClickHouseDatabase {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn persistent_catalogue_keeper_identity_remains_stable() -> Result<()> {
+        let catalogue = ClusterCatalogue {
+            cluster: "clickhouse".into(),
+            database: "default".into(),
+            job_id: "job".into(),
+        };
+        let [local, _public] = catalogue.create_statements(
+            "notifications_test",
+            "id String",
+            "id",
+            CatalogueEngine::MergeTree,
+            Some("notifications_notification-test"),
+        )?;
+
+        assert!(local.contains(
+            "/terrasync/catalogue/default/4c7b0e72e1351333ad1e3559dcd05337654707b0d19b4e2a1bc7da072619f7b6/{shard}"
+        ));
+        Ok(())
+    }
+}

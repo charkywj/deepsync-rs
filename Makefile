@@ -1,4 +1,4 @@
-# Makefile for terrasync
+# Makefile for deepsync
 # 使用 x86_64-unknown-linux-musl 目标平台编译
 #
 # 目标概览：
@@ -13,8 +13,8 @@
 TARGET    := x86_64-unknown-linux-musl
 BUILD_DIR := target/$(TARGET)
 
-DEBUG_BINARY   := $(BUILD_DIR)/debug/terrasync
-RELEASE_BINARY := $(BUILD_DIR)/release/terrasync
+DEBUG_BINARY   := $(BUILD_DIR)/debug/deepsync
+RELEASE_BINARY := $(BUILD_DIR)/release/deepsync
 
 .PHONY: all frontend backend backend-debug gui gui-debug release debug clean check test fmt doc tree version
 
@@ -78,4 +78,4 @@ tree:
 	cargo tree
 
 version:
-	@echo "terrasync version: $(shell grep 'version =' Cargo.toml | head -n 1 | cut -d '"' -f 2)"
+	@echo "deepsync version: $(shell grep 'version =' Cargo.toml | head -n 1 | cut -d '"' -f 2)"

@@ -23,7 +23,7 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_INCREMENTAL: "0"
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
-      COPY_FAILURE_DIR: terrasync-copy-independent-failures
+      COPY_FAILURE_DIR: deepsync-copy-independent-failures
     steps:
       - uses: actions/checkout@v5
         timeout-minutes: 3
@@ -37,9 +37,9 @@ jobs:
         run: |
           results="$RUNNER_TEMP/$COPY_FAILURE_DIR"
           mkdir -p "$results"
-          cargo build --locked --bin terrasync
+          cargo build --locked --bin deepsync
           git rev-parse HEAD > "$results/build.txt"
-          sha256sum "$CARGO_TARGET_DIR/debug/terrasync" >> "$results/build.txt"
+          sha256sum "$CARGO_TARGET_DIR/debug/deepsync" >> "$results/build.txt"
       - name: Build callback driver
         if: matrix.mode == 'callback'
         timeout-minutes: 15
@@ -67,7 +67,7 @@ jobs:
             driver_env+=("LAB_COPY_RESULT_CALLBACK_DRIVER=${COPY_CALLBACK_DRIVER:?}")
           fi
           sudo -n timeout --signal=INT --kill-after=30s 5m env \
-            LAB_TERRASYNC_BIN="$CARGO_TARGET_DIR/debug/terrasync" \
+            LAB_DEEPSYNC_BIN="$CARGO_TARGET_DIR/debug/deepsync" \
             LAB_COPY_RESULT_LOG_DIR="$results/scenarios" "${driver_env[@]}" \
             python3 tests/lab/run-notification-archive-local.py --multi-shard --copy-independent-failures \
             2>&1 | tee "$results/run.log"

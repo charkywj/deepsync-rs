@@ -428,13 +428,13 @@ async fn produce_items(
                         "Scan checkpoint acknowledged by all consumers"
                     );
                     #[cfg(feature = "lab-fault-injection")]
-                    if let Ok(value) = std::env::var("TERRASYNC_LAB_SCAN_PAUSE_AFTER_CHECKPOINT_MS")
+                    if let Ok(value) = std::env::var("DEEPSYNC_LAB_SCAN_PAUSE_AFTER_CHECKPOINT_MS")
                         && let Ok(value) = value.parse::<u64>()
                     {
                         cancel.interrupt(sleep(Duration::from_millis(value))).await?;
                     }
                     #[cfg(feature = "lab-fault-injection")]
-                    if std::env::var_os("TERRASYNC_LAB_SCAN_STOP_AFTER_CHECKPOINT").is_some() {
+                    if std::env::var_os("DEEPSYNC_LAB_SCAN_STOP_AFTER_CHECKPOINT").is_some() {
                         cancel.cancel();
                     }
                 }
@@ -462,7 +462,7 @@ async fn produce_items(
     };
     cancel.interrupt(save(&control, state, action)).await??;
     #[cfg(feature = "lab-fault-injection")]
-    if std::env::var_os("TERRASYNC_LAB_SCAN_FAIL_AFTER_FINALIZING").is_some() {
+    if std::env::var_os("DEEPSYNC_LAB_SCAN_FAIL_AFTER_FINALIZING").is_some() {
         return Err(AppError::ScanError(
             "Lab failure after durable FINALIZING snapshot".into(),
         ));

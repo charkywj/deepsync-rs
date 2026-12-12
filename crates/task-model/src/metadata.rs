@@ -61,6 +61,7 @@ fn digest<T>(family: u8, observation: &MetadataObservation<T>, value: impl FnOnc
         MetadataObservation::Failed { class, transience } => return format!("failed:{class:?}/{transience:?}"),
     };
     let mut hash = Hasher::new();
+    // These digests are stored in scan rows and compared after a restart.
     hash.update(b"terrasync metadata family v1\0");
     hash.update(&[family]);
     value(&mut hash, observed);
@@ -104,6 +105,10 @@ mod tests {
 
     #[test]
     fn tag_order_and_observation_transport_do_not_create_changes() {
+        assert_eq!(
+            metadata_digests(&tags(&[("a", "1")], MetadataProvenance::Inline))[2],
+            "9c849f42be7af026558231a3d13fd5ca190efa3bc4f114712b8f033a0a561f86"
+        );
         assert_eq!(
             metadata_digests(&tags(&[("a", "1"), ("b", "2")], MetadataProvenance::Inline)),
             metadata_digests(&tags(&[("b", "2"), ("a", "1")], MetadataProvenance::AdditionalCall))

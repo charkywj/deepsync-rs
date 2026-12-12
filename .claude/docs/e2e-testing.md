@@ -16,5 +16,6 @@ Nightly 包含：
 手动执行应通过 GitHub Actions 的 `workflow_dispatch` 触发。实验室拓扑、
 必要环境变量、健康检查和清理约束见 `tests/lab/README.md`。
 
-当前物理实验室没有 SMB/CIFS 服务，因此 Nightly 不声明 CIFS 物理覆盖；
-CIFS 仍由单元和集成测试覆盖。增加 Samba 源/目标服务后，再把它加入矩阵。
+当前 CIFS 指向 DXN 的 `backup-data` 共享，但 runner 到 `10.30.3.0/24`
+的路由尚未开通，Nightly 暂以 `TS_SINGLE_DEFER_CIFS=true` 跑 49 格并在
+`deferred_profiles` 记录 `cifs_dxn`；路由开通并完成单格验证后再切回 64 格。

@@ -2,14 +2,14 @@
 
 - **Date:** 2026-07-08
 - **Status:** Design approved (pending spec review)
-- **Related:** data-mover PR #1 (merged → `main` `cd6d6710`), terrasync issue #21
+- **Related:** data-mover PR #1 (merged → `main` `cd6d6710`), deepsync issue #21
 - **Branch:** `feat/byte-level-resume`
 
 ---
 
 ## 1. Background & goal
 
-The dual-process sync mode (`terrasync serve` on the destination + `terrasync sync --remote HOST:PORT` on the source) currently buffers **each whole file in RAM on both sides**:
+The dual-process sync mode (`deepsync serve` on the destination + `deepsync sync --remote HOST:PORT` on the source) currently buffers **each whole file in RAM on both sides**:
 
 - **Sender** — `crates/app/src/remote_sync.rs::handle_full_transfer` calls `read_file_from`, reading the entire file into a `Vec<u8>` before emitting `FileData`.
 - **Receiver** — `crates/app/src/receiver.rs::recv_file_data_phase` accumulates all `FileData` chunks into one global `BytesMut` (`file_data_buf`), then writes the whole thing at `EndOfFile` via `write_file_from_bytes`.

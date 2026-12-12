@@ -15,7 +15,7 @@
 ## 边界
 
 data-mover 只提供 bounded `TraversalSession`、中立 `ObservedEntry` 和 opaque snapshot codec。
-terrasync 拥有远端分页、session-local NDX、wire failure projection、QUIC FileList stream 和
+deepsync 拥有远端分页、session-local NDX、wire failure projection、QUIC FileList stream 和
 terminal protocol。NDX 不写数据库或 checkpoint，也不能跨 negotiated session 复用。
 
 ## 接口设计

@@ -42,15 +42,15 @@ jobs:
       - run: tests/lab/prepare-run.sh "$RUN_ID"
       - name: Start from a clean release build
         run: cargo clean
-      - run: flock --wait 10800 /tmp/terrasync-lab-tests.lock cargo test --workspace --all-features --exclude terrasync-rs --locked --no-fail-fast
+      - run: flock --wait 10800 /tmp/terrasync-lab-tests.lock cargo test --workspace --all-features --exclude deepsync-rs --locked --no-fail-fast
       - name: TS-SINGLE matrix contract
         run: python3 -m unittest tests/test_single_process_matrix.py
       - run: flock --wait 10800 /tmp/terrasync-lab-tests.lock cargo test --locked --test remote_process_e2e --no-fail-fast
       - run: cargo build --release --all-features --locked
       - name: TS-SINGLE 64-cell matrix
-        run: flock --wait 10800 /tmp/terrasync-lab-tests.lock tests/lab/run-single-process-matrix.sh "$RUN_ID"
+        run: flock --wait 10800 /tmp/terrasync-lab-tests.lock tests/lab/with-cifs-tunnel.sh tests/lab/run-single-process-matrix.sh "$RUN_ID"
       - name: Checksums
-        run: sha256sum target/release/terrasync | tee release-sha256.txt
+        run: sha256sum target/release/deepsync | tee release-sha256.txt
       - name: Build manifest
         run: |
           rustc --version --verbose > build-manifest.txt
@@ -59,12 +59,12 @@ jobs:
           cat release-sha256.txt >> build-manifest.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: terrasync-release-validation-${{ github.run_id }}
+          name: deepsync-release-validation-${{ github.run_id }}
           path: |
-            target/release/terrasync
+            target/release/deepsync
             release-sha256.txt
             build-manifest.txt
-            ${{ runner.temp }}/terrasync-harness-results/${{ env.RUN_ID }}-single-process
+            ${{ runner.temp }}/deepsync-harness-results/${{ env.RUN_ID }}-single-process
       - name: Cleanup
         if: always()
         run: tests/lab/cleanup-run.sh "$RUN_ID"

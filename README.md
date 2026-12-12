@@ -1,6 +1,6 @@
-# Rust Terrasync
+# Rust Deepsync
 
-Rust Terrasync 是一个高性能的文件系统同步和扫描工具，使用Rust语言开发。它提供了强大的文件扫描、过滤和同步功能，支持校验和验证和访问控制列表(ACL)同步。
+Rust Deepsync 是一个高性能的文件系统同步和扫描工具，使用Rust语言开发。它提供了强大的文件扫描、过滤和同步功能，支持校验和验证和访问控制列表(ACL)同步。
 
 ## 功能特性
 
@@ -17,7 +17,7 @@ Rust Terrasync 是一个高性能的文件系统同步和扫描工具，使用Ru
 
 ## Feature支持
 
-Rust Terrasync支持通过Feature机制启用可选功能，您可以在构建时选择启用特定的Feature：
+Rust Deepsync支持通过Feature机制启用可选功能，您可以在构建时选择启用特定的Feature：
 
 ### 可用的Feature
 
@@ -60,8 +60,8 @@ cargo build --all-features
 #### 扫描的 ClickHouse 集群模式
 
 GUI 设置中填写集群名称（例如 `clickhouse`）；CLI 的检查点扫描在 `[database.clickhouse]`
-配置 `cluster = "clickhouse"` 并使用 `scan --id <job> --resume`。建议使用独立的 `terrasync` 数据库。
-数据库须提前通过 `CREATE DATABASE terrasync ON CLUSTER clickhouse` 建好，所有节点的集群和 Keeper 配置须一致。
+配置 `cluster = "clickhouse"` 并使用 `scan --id <job> --resume`。建议使用独立的 `deepsync` 数据库。
+数据库须提前通过 `CREATE DATABASE deepsync ON CLUSTER clickhouse` 建好，所有节点的集群和 Keeper 配置须一致。
 
 所有扫描任务共用 `base`，底层为 `base_local` 复制表，逻辑入口为 Distributed 表。
 `job_id` 同时用于任务分区、主键前缀和分片路由；不同任务分配到不同分片，同一个任务在归属分片的副本间复制。
@@ -81,7 +81,7 @@ cargo run --features gui -- gui --port 8080
 
 ## 存储协议支持
 
-Rust Terrasync 支持多种存储协议，每种协议都提供了特定的功能和优化：
+Rust Deepsync 支持多种存储协议，每种协议都提供了特定的功能和优化：
 
 ### 本地文件系统
 
@@ -138,21 +138,21 @@ Rust Terrasync 支持多种存储协议，每种协议都提供了特定的功�
 1. 确保已安装 Rust 和 Cargo
 2. 克隆代码仓库
    ```bash
-   # 克隆rust-terrasync仓库
-   git clone http://gitlab.ln.ad/lisa/rust-terrasync.git
-   cd rust-terrasync
+   # 克隆rust-deepsync仓库
+   git clone http://gitlab.ln.ad/lisa/rust-deepsync.git
+   cd rust-deepsync
    ```
 3. 构建项目
     ```bash
     cargo build --release
     ```
  4. 可执行文件将位于：
-    - Windows: `target/release/terrasync.exe`
-    - Linux: `target/release/terrasync`
+    - Windows: `target/release/deepsync.exe`
+    - Linux: `target/release/deepsync`
 
 ## License 授权
 
-Terrasync 使用离线 license 授权系统。首次使用前需要获取并激活 license 文件。
+Deepsync 使用离线 license 授权系统。首次使用前需要获取并激活 license 文件。
 
 ### 获取 License
 
@@ -162,9 +162,9 @@ Terrasync 使用离线 license 授权系统。首次使用前需要获取并激�
 
 将 `license.json` 放置在以下位置之一（按优先级排序）：
 
-1. **CLI 参数指定**：`terrasync --license /path/to/license.json scan ...`
+1. **CLI 参数指定**：`deepsync --license /path/to/license.json scan ...`
 2. **配置文件指定**：在 TOML 配置文件中设置 `[license] path = "/path/to/license.json"`
-3. **可执行文件同目录**：将 `license.json` 放在 terrasync 二进制文件旁边
+3. **可执行文件同目录**：将 `license.json` 放在 deepsync 二进制文件旁边
 4. **当前工作目录**：将 `license.json` 放在运行命令的目录下
 
 ### 激活 License
@@ -172,7 +172,7 @@ Terrasync 使用离线 license 授权系统。首次使用前需要获取并激�
 首次使用前，必须在目标机器上执行激活：
 
 ```bash
-terrasync activate --license /path/to/license.json
+deepsync activate --license /path/to/license.json
 ```
 
 成功输出：
@@ -186,25 +186,25 @@ License activated successfully.
 
 ### 正常使用
 
-激活后，正常使用 terrasync 命令即可，程序启动时会自动验证 license。
+激活后，正常使用 deepsync 命令即可，程序启动时会自动验证 license。
 
 ### 常见问题
 
 | 错误信息 | 原因及解决方法 |
 |---------|--------------|
 | `License file not found` | License 文件未找到。检查文件路径是否正确。 |
-| `License not activated` | License 尚未激活。执行 `terrasync activate --license /path/to/license.json` 完成激活。 |
+| `License not activated` | License 尚未激活。执行 `deepsync activate --license /path/to/license.json` 完成激活。 |
 | `Activation window expired` | 激活有效期已过。需联系管理员重新签发 license。 |
 | `License verification failed` | License 验证失败。可能原因：license 已过期、机器硬件更换、文件被篡改、系统时间异常。请联系管理员获取新的 license。 |
 
 ## 命令行用法
 
-Rust Terrasync 提供了以下主要子命令：`scan`、`sync`、`integrity-check`、`rm`、`config`、`gui`（需要 gui Feature）和 `ace`（仅Windows可用）。
+Rust Deepsync 提供了以下主要子命令：`scan`、`sync`、`integrity-check`、`rm`、`config`、`gui`（需要 gui Feature）和 `ace`（仅Windows可用）。
 
 ### 基本语法
 
 ```bash
-terrasync [OPTIONS] <COMMAND>
+deepsync [OPTIONS] <COMMAND>
 ```
 
 ### 配置优先级
@@ -260,7 +260,7 @@ CLI 命令行参数 > -c 配置文件 > 内置默认配置
 
 **用法：**
 ```bash
-terrasync ace [OPTIONS] <SUBCOMMAND>
+deepsync ace [OPTIONS] <SUBCOMMAND>
 ```
 
 **子命令：**
@@ -298,7 +298,7 @@ copy    从源路径复制ACE到目标路径
 
 **用法：**
 ```bash
-terrasync scan [OPTIONS] <PATH>
+deepsync scan [OPTIONS] <PATH>
 ```
 
 **选项：**
@@ -322,9 +322,9 @@ terrasync scan [OPTIONS] <PATH>
 首次执行和恢复时均使用 `--resume`，保持相同的 `--id`、源路径、深度、过滤条件和标签配置：
 
 ```bash
-terrasync -c config.toml scan --id archive_scan --resume /mnt/archive
+deepsync -c config.toml scan --id archive_scan --resume /mnt/archive
 # Ctrl+C 暂停或进程中断后，使用同一命令继续
-terrasync -c config.toml scan --id archive_scan --resume /mnt/archive
+deepsync -c config.toml scan --id archive_scan --resume /mnt/archive
 ```
 
 断点保存在同一 ClickHouse 数据库的 `scan_resume_<job_id>` 表，包含不透明遍历游标、
@@ -354,7 +354,7 @@ ClickHouse 写入当前批次时，下一批在有界队列中积累；同一任
 
 **用法：**
 ```bash
-terrasync sync [OPTIONS] [SRC_PATH] [DEST_PATH]
+deepsync sync [OPTIONS] [SRC_PATH] [DEST_PATH]
 ```
 
 **选项：**
@@ -375,16 +375,16 @@ terrasync sync [OPTIONS] [SRC_PATH] [DEST_PATH]
 
 #### 查看增量复制明细
 
-使用相同作业 ID 再次运行单进程同步时，TerraSync 根据数据库中的复制代次、基线和源端保留策略决定是否执行增量复制。使用进度报告的 `migration.execution_id` 或任务日志中的执行 ID 查询该轮归档明细。
+使用相同作业 ID 再次运行单进程同步时，DeepSync 根据数据库中的复制代次、基线和源端保留策略决定是否执行增量复制。使用进度报告的 `migration.execution_id` 或任务日志中的执行 ID 查询该轮归档明细。
 
 ```bash
-terrasync -c config.toml copy-changes my_sync <EXECUTION_ID> --limit 50
+deepsync -c config.toml copy-changes my_sync <EXECUTION_ID> --limit 50
 ```
 
 结果包含执行阶段、普通文件按分类及处理结果分组的数量，以及具体路径。修改分为内容变化、仅元数据变化和两者均变化。已识别的重命名保留旧路径和新路径。旧目标缺失后通过复制恢复时显示 `copied`。目标已移动但后续更新失败时，移动和更新分别显示结果。处理失败的新增、修改和重命名保留原分类及原因，成功数以任务报告为准。删除相关行分别显示源端存在性和目标端处理结果。按策略保留目标或执行失败留下尚未核验的范围时，`Target preserved` 行给出保留范围、源端未核验状态和原因。`archive coverage` 显示 `Complete`、`Partial` 或 `Unavailable`，分别表示完整归档、仅返回已归档的部分和归档表缺失。若还有结果，命令会打印下一页的 `--offset`。
 
 **跨协议同步支持：**
-Rust Terrasync 支持在不同存储协议之间进行文件同步，包括：
+Rust Deepsync 支持在不同存储协议之间进行文件同步，包括：
 - 本地文件系统 ↔ 本地文件系统
 - 本地文件系统 ↔ NFS v3/v4.1
 - 本地文件系统 ↔ S3兼容对象存储
@@ -396,7 +396,7 @@ Rust Terrasync 支持在不同存储协议之间进行文件同步，包括：
 - SMB/CIFS ↔ SMB/CIFS
 
 **QoS流量控制：**
-Rust Terrasync提供了灵活的QoS（服务质量）流量控制机制，支持带宽限制和IOPS限制两个维度，可以精细管理同步过程中的资源使用：
+Rust Deepsync提供了灵活的QoS（服务质量）流量控制机制，支持带宽限制和IOPS限制两个维度，可以精细管理同步过程中的资源使用：
 
 - **带宽限制（--qos）**：设置同步过程中的平均带宽速率限制，支持多种单位格式，如 `1GiB/s`、`100MiB/s`、`500KB/s` 等
 - **峰值速率乘数（--peak-qos-rate）**：设置允许的峰值速率与平均速率的倍数关系，默认值为2.0
@@ -423,7 +423,7 @@ Rust Terrasync提供了灵活的QoS（服务质量）流量控制机制，支持
 
 **用法：**
 ```bash
-terrasync integrity-check [OPTIONS] <SRC_PATH> <DEST_PATH>
+deepsync integrity-check [OPTIONS] <SRC_PATH> <DEST_PATH>
 ```
 
 **选项：**
@@ -442,25 +442,25 @@ terrasync integrity-check [OPTIONS] <SRC_PATH> <DEST_PATH>
 
 **用法：**
 ```bash
-terrasync rm <PATH>
+deepsync rm <PATH>
 ```
 
 **示例：**
 ```bash
 # 删除本地目录
-terrasync rm /data/old_backup
+deepsync rm /data/old_backup
 
 # 删除 NFS 路径
-terrasync rm "nfs://fileserver/export/data:/old_dir?uid=1000&gid=1000"
+deepsync rm "nfs://fileserver/export/data:/old_dir?uid=1000&gid=1000"
 
 # 删除 NFS v4.1 路径
-terrasync rm "nfs://fileserver/export/data:/old_dir?version=4.1"
+deepsync rm "nfs://fileserver/export/data:/old_dir?version=4.1"
 
 # 删除 S3 前缀下的所有对象
-terrasync rm s3://access_key:secret_key@bucket.example.com:9000/old_prefix
+deepsync rm s3://access_key:secret_key@bucket.example.com:9000/old_prefix
 
 # 删除 SMB/CIFS 共享目录
-terrasync rm "smb://user:password@fileserver/share/old_dir"
+deepsync rm "smb://user:password@fileserver/share/old_dir"
 ```
 
 #### config - 显示配置
@@ -469,7 +469,7 @@ terrasync rm "smb://user:password@fileserver/share/old_dir"
 
 **用法：**
 ```bash
-terrasync config
+deepsync config
 ```
 
 #### gui - Web GUI 管理界面（需要 gui Feature）
@@ -478,7 +478,7 @@ terrasync config
 
 **用法：**
 ```bash
-terrasync gui [OPTIONS]
+deepsync gui [OPTIONS]
 ```
 
 **选项：**
@@ -517,16 +517,16 @@ GUI 页面保存的配置（SQLite） > -c 配置文件 > 内置默认值
 **示例：**
 ```bash
 # 默认启动（0.0.0.0:8080）
-terrasync gui
+deepsync gui
 
 # 自定义端口
-terrasync gui --port 9090
+deepsync gui --port 9090
 
 # 仅本地访问
-terrasync gui --host 127.0.0.1 --port 8080
+deepsync gui --host 127.0.0.1 --port 8080
 
 # 使用自定义配置文件启动
-terrasync -c custom.toml gui
+deepsync -c custom.toml gui
 ```
 
 启动后在浏览器访问 `http://<host>:<port>` 即可使用管理界面。
@@ -754,9 +754,9 @@ Note: 具体示例可以参见app\tests\test_scan.rs里的相关测试用例。
 
 ## 配置文件
 
-Rust Terrasync 使用TOML格式的配置文件。配置优先级为：**CLI 命令行参数 > `-c` 配置文件 > 内置默认配置**。
+Rust Deepsync 使用TOML格式的配置文件。配置优先级为：**CLI 命令行参数 > `-c` 配置文件 > 内置默认配置**。
 
-**默认配置路径：** 程序内置了默认配置，也可以通过 `-c` / `--config` 选项指定自定义配置文件来覆盖默认值。完整的当前配置可以通过 `terrasync config` 命令查看。
+**默认配置路径：** 程序内置了默认配置，也可以通过 `-c` / `--config` 选项指定自定义配置文件来覆盖默认值。完整的当前配置可以通过 `deepsync config` 命令查看。
 
 **配置文件示例 _config.toml_：** 包含了所有可配置选项的默认值和详细说明。请注意，配置文件中的信息应根据您的实际环境进行配置，特别是数据库连接相关的设置。
 
@@ -764,11 +764,11 @@ Rust Terrasync 使用TOML格式的配置文件。配置优先级为：**CLI 命�
 - `[scan]` 下的 `depth`、`match`、`exclude`
 - `[sync]` 下的 `enable_integrity_check`、`enable_acl`、`qos`、`peak_qos_rate`、`block_size`
 
-Rust Terrasync 使用 ClickHouse 存储扫描和同步状态。
+Rust Deepsync 使用 ClickHouse 存储扫描和同步状态。
 
 **ClickHouse 远程访问配置：**
 
-ClickHouse 默认仅监听本地回环地址（`127.0.0.1`），如果 Rust Terrasync 与 ClickHouse 不在同一台机器上，需要修改 ClickHouse Server 配置文件以允许远程访问。
+ClickHouse 默认仅监听本地回环地址（`127.0.0.1`），如果 Rust Deepsync 与 ClickHouse 不在同一台机器上，需要修改 ClickHouse Server 配置文件以允许远程访问。
 
 编辑 `/etc/clickhouse-server/config.xml`（或 `config.d/` 下的自定义配置文件），取消注释或添加 `<listen_host>` 配置：
 
@@ -830,79 +830,79 @@ password = ""
 
 扫描当前目录，深度限制为3层，并排除git目录：
 ```bash
-terrasync scan --id my_scan --depth 3 . --exclude 'name=="*.git"'
+deepsync scan --id my_scan --depth 3 . --exclude 'name=="*.git"'
 ```
 
 扫描D盘，只匹配最近24小时内修改的文本文件：
 ```bash
-terrasync scan --id recent_files D:\ --match 'modified<1 and name == "*.txt"'
+deepsync scan --id recent_files D:\ --match 'modified<1 and name == "*.txt"'
 ```
 
 扫描NFS v3共享目录（带参数）：
 ```bash
-terrasync scan --id nfs_scan --depth 5 nfs://fileserver:/data?uid=1000&gid=1000 --match 'type==file and size>1048576'
+deepsync scan --id nfs_scan --depth 5 nfs://fileserver:/data?uid=1000&gid=1000 --match 'type==file and size>1048576'
 ```
 
 扫描NFS v4.1共享目录：
 ```bash
-terrasync scan --id nfs4_scan "nfs://fileserver/export/data?version=4.1"
+deepsync scan --id nfs4_scan "nfs://fileserver/export/data?version=4.1"
 ```
 
 扫描S3存储桶中的特定路径（带认证信息）：
 ```bash
-terrasync scan --id s3_scan s3://AKIAIOSFODNN7EXAMPLE:wJalrXUtnFEMI/K7MDENG@bucket.example.com:9000/documents --match 'extension=="pdf"'
+deepsync scan --id s3_scan s3://AKIAIOSFODNN7EXAMPLE:wJalrXUtnFEMI/K7MDENG@bucket.example.com:9000/documents --match 'extension=="pdf"'
 ```
 
 使用HTTPS协议扫描S3存储桶：
 ```bash
-terrasync scan --id s3_https_scan s3+https://bucket.example.com/data
+deepsync scan --id s3_https_scan s3+https://bucket.example.com/data
 ```
 
 ### 同步示例
 
 基本同步操作，从源目录同步到目标目录：
 ```bash
-terrasync sync --id my_sync C:\source D:\backup
+deepsync sync --id my_sync C:\source D:\backup
 ```
 
 启用校验和验证和ACL同步：
 ```bash
-terrasync sync --id secure_sync --enable-integrity-check --enable-acl C:\source D:\backup
+deepsync sync --id secure_sync --enable-integrity-check --enable-acl C:\source D:\backup
 ```
 
 仅同步特定文件类型，排除临时文件：
 ```bash
-terrasync sync --id selective_sync --match 'type==file and (name == "*.jpg" or name == "*.png")' --exclude 'name starts_with "~$"' C:\photos D:\backup_photos
+deepsync sync --id selective_sync --match 'type==file and (name == "*.jpg" or name == "*.png")' --exclude 'name starts_with "~$"' C:\photos D:\backup_photos
 ```
 
 从NFS v3同步到本地文件系统（带用户权限）：
 ```bash
-terrasync sync --id nfs_to_local --enable-integrity-check nfs://fileserver:/share/data?uid=1000&gid=1000 D:\nfs_backup
+deepsync sync --id nfs_to_local --enable-integrity-check nfs://fileserver:/share/data?uid=1000&gid=1000 D:\nfs_backup
 ```
 
 从NFS v4.1同步到本地文件系统（启用ACL和xattr同步）：
 ```bash
-terrasync sync --id nfs4_to_local --enable-integrity-check "nfs://fileserver/export/data?version=4.1&uid=1000&gid=1000" /local/backup
+deepsync sync --id nfs4_to_local --enable-integrity-check "nfs://fileserver/export/data?version=4.1&uid=1000&gid=1000" /local/backup
 ```
 
 NFS v4.1到NFS v4.1同步（保留ACL和扩展属性）：
 ```bash
-terrasync sync --id nfs4_sync "nfs://source-server/export/data?version=4.1" "nfs://dest-server/export/data?version=4.1"
+deepsync sync --id nfs4_sync "nfs://source-server/export/data?version=4.1" "nfs://dest-server/export/data?version=4.1"
 ```
 
 从本地同步到S3存储（带认证信息）：
 ```bash
-terrasync sync --id local_to_s3 --enable-integrity-check C:\documents s3://AKIAIOSFODNN7EXAMPLE:wJalrXUtnFEMI/K7MDENG@bucket.example.com:9000/archives
+deepsync sync --id local_to_s3 --enable-integrity-check C:\documents s3://AKIAIOSFODNN7EXAMPLE:wJalrXUtnFEMI/K7MDENG@bucket.example.com:9000/archives
 ```
 
 从S3存储同步到NFS共享（使用HTTPS协议）：
 ```bash
-terrasync sync --id s3_to_nfs --enable-integrity-check s3+https://bucket.example.com/backups nfs://fileserver:/share/archives
+deepsync sync --id s3_to_nfs --enable-integrity-check s3+https://bucket.example.com/backups nfs://fileserver:/share/archives
 ```
 
 使用QoS带宽限制进行同步：
 ```bash
-terrasync sync --id qos_sync --qos 100MiB/s --peak-qos-rate 1.5 --enable-integrity-check C:\large_files D:\backup
+deepsync sync --id qos_sync --qos 100MiB/s --peak-qos-rate 1.5 --enable-integrity-check C:\large_files D:\backup
 ```
 
 上述命令将：
@@ -912,39 +912,39 @@ terrasync sync --id qos_sync --qos 100MiB/s --peak-qos-rate 1.5 --enable-integri
 
 使用IOPS限制进行同步（适用于控制存储系统IO压力）：
 ```bash
-terrasync sync --id iops_sync --iops 1000 C:\large_files D:\backup
+deepsync sync --id iops_sync --iops 1000 C:\large_files D:\backup
 ```
 
 同时启用带宽和IOPS限制：
 ```bash
-terrasync sync --id dual_qos_sync --qos 200MiB/s --iops 5000 C:\large_files D:\backup
+deepsync sync --id dual_qos_sync --qos 200MiB/s --iops 5000 C:\large_files D:\backup
 ```
 
 ### 完整性检查示例
 
 使用Blake3哈希进行完整数据校验：
 ```bash
-terrasync integrity-check --id my_check /source /destination
+deepsync integrity-check --id my_check /source /destination
 ```
 
 快速校验模式，仅比较文件大小（适用于大规模数据的快速比对）：
 ```bash
-terrasync integrity-check --id my_check --quick /source /destination
+deepsync integrity-check --id my_check --quick /source /destination
 ```
 
 自动修复模式，检测到不一致时自动修正目标端元数据：
 ```bash
-terrasync integrity-check --id my_check --auto-fix /source /destination
+deepsync integrity-check --id my_check --auto-fix /source /destination
 ```
 
 跨协议完整性检查（NFS与本地文件系统）：
 ```bash
-terrasync integrity-check --id nfs_check nfs://fileserver:/share/data?uid=1000&gid=1000 /local/backup
+deepsync integrity-check --id nfs_check nfs://fileserver:/share/data?uid=1000&gid=1000 /local/backup
 ```
 
 ## 任务（Job）管理
 
-每个扫描、同步或ACE操作任务执行时，Rust Terrasync 会在程序运行目录下的 `jobs` 文件夹中生成对应的任务目录。任务目录具有以下重要作用：
+每个扫描、同步或ACE操作任务执行时，Rust Deepsync 会在程序运行目录下的 `jobs` 文件夹中生成对应的任务目录。任务目录具有以下重要作用：
 
 1. **存储任务状态**：任务目录保存任务运行时状态；扫描结果和同步状态存储在 ClickHouse 中。
 2. **增量操作依据**：任务目录作为全量操作和增量操作的评判标准。如果job目录已存在并再次执行相同id的任务，则系统会自动视为增量操作。
@@ -957,7 +957,7 @@ terrasync integrity-check --id nfs_check nfs://fileserver:/share/data?uid=1000&g
 
 ## 日志与调用链追踪
 
-Rust Terrasync 使用 [tracing](https://docs.rs/tracing) 提供分层日志和调用链追踪能力。
+Rust Deepsync 使用 [tracing](https://docs.rs/tracing) 提供分层日志和调用链追踪能力。
 
 ### 日志文件
 
@@ -981,7 +981,7 @@ enable_json = true
 
 ```bash
 # 或通过命令行参数
-terrasync --json sync --id my_sync /src /dest
+deepsync --json sync --id my_sync /src /dest
 ```
 
 ### Span 层级结构
@@ -1096,7 +1096,7 @@ python tools/log_analyzer.py --app logs/app.log --error logs/error.log
 python tools/log_analyzer.py --app logs/app.json.log --error logs/error.log --head 500 --margin 10 -o result.log
 
 # 从远程服务器拷贝日志后分析
-scp server:/opt/terrasync/logs/{app.json.log,error.log} /tmp/
+scp server:/opt/deepsync/logs/{app.json.log,error.log} /tmp/
 python tools/log_analyzer.py --app /tmp/app.json.log --error /tmp/error.log -o /tmp/result.log
 ```
 
@@ -1133,7 +1133,7 @@ python tools/log_analyzer.py --app /tmp/app.json.log --error /tmp/error.log -o /
 ### data-mover 0.4 适配说明
 
 依赖固定到主分支提交 `4781406a7cbe1f7e8b6cc31c3f08e9c4a3bb396a`。
-`crates/storage-adapter` 持有 TerraSync 的数据库和 wire 数据投影，存储操作使用
+`crates/storage-adapter` 持有 DeepSync 的数据库和 wire 数据投影，存储操作使用
 `connect_backend`、遍历角色及统一 transfer/expert 引擎；恢复进度由目标存储负责。
 旧 `.terrasync-part` 和本地 offset 记录不能授权新引擎恢复。
 
@@ -1178,6 +1178,6 @@ Checkpoint 保留原默认门槛。delta 的网络传输只包括变化字节及
 仍可能读取整文件。Checkpoint 保留目标端前缀；当前双进程 wire 重跑会重放数据或 delta token
 计算完整摘要，不代表网络字节级续传。
 
-可以用 `tests/lab/verify-direct-delta.py --binary /path/to/terrasync --work-dir /tmp/direct-delta`
+可以用 `tests/lab/verify-direct-delta.py --binary /path/to/deepsync --work-dir /tmp/direct-delta`
 复验真实 QUIC 的 20GiB/10MiB 场景。脚本使用稀疏 fixture，校验 SHA-256、inode 和后端实际写入量；
 时间结果受缓存和稀疏文件影响，不作为物理磁盘性能结论。

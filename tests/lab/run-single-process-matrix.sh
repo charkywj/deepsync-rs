@@ -7,15 +7,15 @@ run_id="${1:?run id required}"
 validate_run_id "$run_id"
 export LAB_HDFS_LOCATION LAB_HDFS_ADMIN_USER LAB_HDFS_CONFIG_DIR LAB_HDFS_KEYTAB
 export LAB_HDFS_BASE_PATH="${LAB_HDFS_BASE_PATH:-/tmp/terrasync-nightly}"
-profiles=(local nfs3 nfs40 nfs41 cifs_fas2750 s3_standard s3_dxn hdfs)
+profiles=(local nfs3 nfs40 nfs41 cifs_dxn s3_standard s3_dxn hdfs)
 deferred_profiles=()
 cifs_enabled=true
 if [[ "${TS_SINGLE_DEFER_CIFS:-false}" == true ]]; then
-  # Temporary lab policy: exercise every non-CIFS direction while FAS2750
-  # root provisioning is deferred. The evidence validator records this as a
-  # 49-cell degraded run, never as the full 64-cell acceptance gate.
+  # Temporary lab policy: exercise every non-DXN-CIFS direction while runner
+  # routing to the DXN CIFS data network is pending. The evidence validator
+  # records this as a 49-cell degraded run, never as the full 64-cell gate.
   profiles=(local nfs3 nfs40 nfs41 s3_standard s3_dxn hdfs)
-  deferred_profiles=(cifs_fas2750)
+  deferred_profiles=(cifs_dxn)
   cifs_enabled=false
 fi
 require_single_matrix_credentials "$cifs_enabled"
@@ -34,10 +34,10 @@ export LAB_HDFS_ADMIN_USER LAB_HDFS_CONFIG_DIR LAB_HDFS_KEYTAB
 repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 target_root="$(cargo metadata --format-version 1 --no-deps --manifest-path "$repo_root/Cargo.toml" | \
   python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')"
-binary="${TERRASYNC_SINGLE_MATRIX_BINARY:-$target_root/release/examples/single_process_matrix}"
-lab_root="/tmp/terrasync-lab/$run_id/single-process-matrix"
+binary="${DEEPSYNC_SINGLE_MATRIX_BINARY:-$target_root/release/examples/single_process_matrix}"
+lab_root="/tmp/deepsync-lab/$run_id/single-process-matrix"
 runtime_root="$lab_root/runtime"
-results_root="${RUNNER_TEMP:-/tmp}/terrasync-harness-results/$run_id-single-process"
+results_root="${RUNNER_TEMP:-/tmp}/deepsync-harness-results/$run_id-single-process"
 aggregate="$results_root/matrix.json"
 hdfs_scope="${run_id%%-*}-$(printf %s "$run_id" | sha256sum | cut -d' ' -f1)-matrix"
 hdfs_run_root="$(hdfs_run_root "$hdfs_scope")"
@@ -117,7 +117,7 @@ profile_root_url() {
     nfs3) printf 'nfs://%s%s:/%s?version=3&noresvport=true' "$host" "$LAB_NFS3_EXPORT" "$matrix_prefix" ;;
     nfs40) printf 'nfs://%s%s:/%s?version=4.0&noresvport=true&uid=0&gid=0' "$LAB_NFS40_DATA" "$LAB_NFS40_EXPORT" "$matrix_prefix" ;;
     nfs41) printf 'nfs://%s%s:/%s?version=4.1&noresvport=true' "$host" "$LAB_NFS41_EXPORT" "$matrix_prefix" ;;
-    cifs_fas2750)
+    cifs_dxn)
       printf '%s/%s/single-process-matrix' "$LAB_CIFS_WRITABLE_ROOT" "$run_id"
       ;;
     s3_standard|s3_dxn) printf '%s' "$matrix_prefix" ;;
@@ -175,7 +175,7 @@ profile_fingerprint() {
     nfs3) printf '%s' 'shared-nfs3/10.10.1.12-to-10.10.1.13' ;;
     nfs40) printf '%s' 'dxn-nfs40/10.131.7.201/jay_nfs' ;;
     nfs41) printf '%s' 'shared-nfs41/10.10.1.12-to-10.10.1.13' ;;
-    cifs_fas2750) printf '%s' 'fas2750/10.128.61.200+10.128.61.201/ontap_lisaauto_cifs' ;;
+    cifs_dxn) printf '%s' 'dxn-cifs/10.30.3.151+10.30.3.152/backup-data' ;;
     s3_standard) printf '%s' 'shared-standard-s3/10.10.1.12-to-10.10.1.13' ;;
     s3_dxn) printf 'shared-real-dxn/%s' "$LAB_DXN_S3_ENDPOINT" ;;
     hdfs) printf '%s' "${LAB_HDFS_FINGERPRINT:-hdfs-ha-kerberos/10.131.9.30+10.131.9.33}" ;;
@@ -194,7 +194,7 @@ run_cell() {
   python3 - "$fixture" "$cell" <<'PY'
 import pathlib, sys
 path, cell = sys.argv[1:]
-payload = (f"terrasync-single-process:{cell}\n".encode() * 8193) + b"tail"
+payload = (f"deepsync-single-process:{cell}\n".encode() * 8193) + b"tail"
 pathlib.Path(path).write_bytes(payload)
 PY
   expected="$(sha256sum "$fixture" | cut -d' ' -f1)"
@@ -252,24 +252,24 @@ cleanup_resources || cleanup_status=$?
 (( cleanup_status != 143 )) || exit 143
 
 # 先保留各存储路径的结果，再由汇总校验判定整个验收。
-terrasync_commit="$(git -C "$repo_root" rev-parse HEAD)"
+deepsync_commit="$(git -C "$repo_root" rev-parse HEAD)"
 data_mover_commit="$(sed -n 's/.*data-mover-rs\.git?rev=\([0-9a-f]*\)#.*/\1/p' "$repo_root/Cargo.lock" | head -1)"
 profiles_csv="$(IFS=,; printf '%s' "${profiles[*]}")"
 deferred_profiles_csv="$(IFS=,; printf '%s' "${deferred_profiles[*]}")"
-python3 - "$aggregate" "$results_root" "$run_id" "$terrasync_commit" "$data_mover_commit" "$profiles_csv" "$deferred_profiles_csv" "$hdfs_cleanup" "$dxn_cleanup" <<'PY'
+python3 - "$aggregate" "$results_root" "$run_id" "$deepsync_commit" "$data_mover_commit" "$profiles_csv" "$deferred_profiles_csv" "$hdfs_cleanup" "$dxn_cleanup" <<'PY'
 import glob, json, os, sys
-output, root, run_id, terrasync, data_mover, profiles, deferred_profiles, hdfs_cleanup, dxn_cleanup = sys.argv[1:]
+output, root, run_id, deepsync, data_mover, profiles, deferred_profiles, hdfs_cleanup, dxn_cleanup = sys.argv[1:]
 cells = []
 for path in sorted(glob.glob(os.path.join(root, "*__*.json"))):
     with open(path, encoding="utf-8") as handle:
         cells.append(json.load(handle))
 report = {
     "schema_version": 1,
-    "repository": "JayTsu-sh/terrasync-rs",
-    "exact_commit": terrasync,
+    "repository": "JayTsu-sh/deepsync-rs",
+    "exact_commit": deepsync,
     "dependency_commits": {"data-mover-rs": data_mover},
     "run_id": run_id,
-    "mode": "terrasync_single_process",
+    "mode": "deepsync_single_process",
     "profiles": profiles.split(",") if profiles else [],
     "deferred_profiles": deferred_profiles.split(",") if deferred_profiles else [],
     "cleanup": {"hdfs": hdfs_cleanup, "s3_dxn": dxn_cleanup},

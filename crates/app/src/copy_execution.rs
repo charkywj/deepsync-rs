@@ -110,6 +110,7 @@ pub(crate) async fn compile_copy_request(
         None
     };
     let mut definition = Hasher::new();
+    // 复制代次会持久化此摘要，产品改名时保持域不变。
     definition.update(b"terrasync/copy-selection/v1\0");
     definition.update(native_filter.selection_key());
     definition.update(&[u8::from(file_list.is_some())]);

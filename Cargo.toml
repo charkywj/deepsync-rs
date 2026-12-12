@@ -1,9 +1,9 @@
 [package]
-name = "terrasync-rs"
+name = "deepsync-rs"
 version = "0.1.0"
 authors = ["jay.xu <jay.xu@lenovonetapp.com>"]
 edition = "2024"
-repository = "https://github.com/JayTsu-sh/terrasync-rs"
+repository = "https://github.com/JayTsu-sh/deepsync-rs"
 readme = "README.md"
 license = "MIT"
 keywords = ["cli", "starter"]
@@ -12,7 +12,7 @@ description = """
 """
 
 [[bin]]
-name = "terrasync"
+name = "deepsync"
 path = "src/main.rs"
 
 [workspace]
@@ -66,9 +66,9 @@ reqwest      = { version = "0.13", default-features = false, features = ["rustls
 url          = "2.5"
 
 # 外部 fork（固定精确提交，保证可复现）
-data-mover = { git = "https://github.com/JayTsu-sh/data-mover-rs.git", rev = "6b1c4246a50e9c1ba55b7e5a10e0f4f47fe52f8a" }
+data-mover = { git = "https://github.com/charkywj/data-mover-rs.git", rev = "6b1c4246a50e9c1ba55b7e5a10e0f4f47fe52f8a" }
 
-data-mover-model = { git = "https://github.com/JayTsu-sh/data-mover-rs.git", rev = "6b1c4246a50e9c1ba55b7e5a10e0f4f47fe52f8a" }
+data-mover-model = { git = "https://github.com/charkywj/data-mover-rs.git", rev = "6b1c4246a50e9c1ba55b7e5a10e0f4f47fe52f8a" }
 
 # 内部 path crate
 app          = { path = "crates/app" }

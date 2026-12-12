@@ -1,5 +1,5 @@
 @echo off
-REM make.bat for terrasync (Windows)
+REM make.bat for deepsync (Windows)
 REM Usage: make.bat [target]
 REM
 REM Targets:
@@ -37,14 +37,14 @@ REM ── 后端（含 GUI 特性）──────────────�
 echo [backend] Building release...
 call :_build_backend --release
 if errorlevel 1 goto end
-echo [backend] Done: target\release\terrasync.exe
+echo [backend] Done: target\release\deepsync.exe
 goto end
 
 :backend_debug
 echo [backend] Building debug...
 call :_build_backend
 if errorlevel 1 goto end
-echo [backend] Done: target\debug\terrasync.exe
+echo [backend] Done: target\debug\deepsync.exe
 goto end
 
 REM ── 完整构建（frontend + backend）────────────────────────────────────────
@@ -54,7 +54,7 @@ if errorlevel 1 goto end
 echo [gui] Building backend (release)...
 call :_build_backend --release
 if errorlevel 1 goto end
-echo [gui] Release complete: target\release\terrasync.exe
+echo [gui] Release complete: target\release\deepsync.exe
 goto end
 
 :gui_debug
@@ -63,7 +63,7 @@ if errorlevel 1 goto end
 echo [gui-debug] Building backend (debug)...
 call :_build_backend
 if errorlevel 1 goto end
-echo [gui-debug] Debug complete: target\debug\terrasync.exe
+echo [gui-debug] Debug complete: target\debug\deepsync.exe
 goto end
 
 REM ── 纯 CLI（无 GUI 特性）─────────────────────────────────────────────────

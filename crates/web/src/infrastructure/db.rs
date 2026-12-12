@@ -88,6 +88,11 @@ mod resume_tests {
     use super::*;
     use sqlx::sqlite::SqlitePoolOptions;
 
+    #[test]
+    fn default_web_database_path_preserves_existing_task_data() {
+        assert_eq!(DEFAULT_DB_PATH, "data/terrasync_web.db");
+    }
+
     #[tokio::test]
     async fn startup_recovers_interrupted_scans_without_restarting_finished_tasks() -> Result<()> {
         let pool = SqlitePoolOptions::new()

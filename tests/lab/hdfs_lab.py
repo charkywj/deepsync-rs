@@ -32,8 +32,8 @@ ADMISSION_LIMIT = 30
 LOCK_LIMIT = 120
 ATTEMPT_LIMIT = 2400
 TERMINAL = {"passed", "failed", "cancelled", "unknown"}
-RELEASE_BINARIES = ("terrasync", "examples/single_process_matrix")
-BUILD_RECEIPT = "terrasync-lab-build.json"
+RELEASE_BINARIES = ("deepsync", "examples/single_process_matrix")
+BUILD_RECEIPT = "deepsync-lab-build.json"
 
 
 class AdmissionError(RuntimeError):
@@ -234,7 +234,7 @@ def source_identity():
     )
     if not mover:
         raise RuntimeError("data-mover revision is missing from Cargo.lock")
-    return {"terrasync_candidate": commit, "data_mover_candidate": mover[1]}
+    return {"deepsync_candidate": commit, "data_mover_candidate": mover[1]}
 
 
 def sha256(path):
@@ -278,7 +278,7 @@ def prepare_build():
     release = target / "release"
     binaries = {
         cli: cargo_binary(
-            release / cli, "--features", "lab-fault-injection", "--bin", "terrasync"
+            release / cli, "--features", "lab-fault-injection", "--bin", "deepsync"
         ),
         matrix: cargo_binary(
             release / matrix, "-p", "app", "--example", "single_process_matrix"
@@ -470,9 +470,9 @@ def worker(run_id):
             database,
             LAB_HDFS_MANAGED_DIR=str(gate_dir),
             LAB_HDFS_STATE_DIR=str(work),
-            TERRASYNC_BINARY=str(work / "terrasync"),
-            TERRASYNC_SINGLE_MATRIX_BINARY=str(work / "single_process_matrix"),
-            TERRASYNC_CANDIDATE=record["terrasync_candidate"],
+            DEEPSYNC_BINARY=str(work / "deepsync"),
+            DEEPSYNC_SINGLE_MATRIX_BINARY=str(work / "single_process_matrix"),
+            DEEPSYNC_CANDIDATE=record["deepsync_candidate"],
             DATA_MOVER_CANDIDATE=record["data_mover_candidate"],
         )
         note(run_id, stage="hdfs_gate", hdfs_cleanup="unknown")
@@ -670,8 +670,8 @@ def reconcile(run_id, cancel_requested=False, background=False):
             and gate.get("gates") == dict.fromkeys(contract["required_gates"], "pass")
             and gate.get("remote_role_isolation") == contract["required_role_isolation"]
             and gate.get("payload_sha256")
-            == hashlib.sha256(f"terrasync-hdfs-{run_id}\n".encode()).hexdigest()
-            and gate.get("terrasync_candidate") == record["terrasync_candidate"]
+            == hashlib.sha256(f"deepsync-hdfs-{run_id}\n".encode()).hexdigest()
+            and gate.get("deepsync_candidate") == record["deepsync_candidate"]
             and gate.get("data_mover_candidate") == record["data_mover_candidate"]
         )
         record["certification"] = "ready" if certified else "withheld"

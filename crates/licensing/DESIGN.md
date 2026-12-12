@@ -2,7 +2,7 @@
 
 ## 概述
 
-terrasync 采用离线 license 授权机制，通过 Ed25519 签名 + HMAC 绑定 + 机器指纹实现软件授权控制。License 文件为自包含的 JSON 格式，无需联网验证。
+deepsync 采用离线 license 授权机制，通过 Ed25519 签名 + HMAC 绑定 + 机器指纹实现软件授权控制。License 文件为自包含的 JSON 格式，无需联网验证。
 
 ### 部署约束
 
@@ -53,7 +53,7 @@ license-gen generate \
 ### 2. 激活（目标机器操作）
 
 ```bash
-terrasync activate --license license.json
+deepsync activate --license license.json
 ```
 
 激活流程：
@@ -75,7 +75,7 @@ terrasync activate --license license.json
 
 ### 3. 验证（每次启动自动执行）
 
-terrasync 启动时自动调用 `verify_license()`：
+deepsync 启动时自动调用 `verify_license()`：
 1. Ed25519 签名验证
 2. License 时钟检查（防止系统时钟回拨）
 3. HMAC 绑定完整性验证

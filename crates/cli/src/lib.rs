@@ -39,8 +39,8 @@ mod scan_resume_cli_tests {
 
     #[test]
     fn resume_requires_an_explicit_job_identity() {
-        assert!(Cli::try_parse_from(["terrasync", "scan", "--resume", "."]).is_err());
-        let parsed = Cli::try_parse_from(["terrasync", "scan", "--id", "job", "--resume", "."]);
+        assert!(Cli::try_parse_from(["deepsync", "scan", "--resume", "."]).is_err());
+        let parsed = Cli::try_parse_from(["deepsync", "scan", "--id", "job", "--resume", "."]);
         assert!(matches!(
             parsed.map(|cli| cli.command),
             Ok(Commands::Scan { resume: true, .. })
@@ -49,7 +49,7 @@ mod scan_resume_cli_tests {
 
     #[test]
     fn ordinary_scan_does_not_require_the_resume_flag() {
-        let parsed = Cli::try_parse_from(["terrasync", "scan", "."]);
+        let parsed = Cli::try_parse_from(["deepsync", "scan", "."]);
         assert!(matches!(
             parsed.map(|cli| cli.command),
             Ok(Commands::Scan { resume: false, .. })
@@ -81,13 +81,13 @@ pub mod prelude {
 }
 
 #[derive(Parser, Debug)]
-#[command(name = "rust-terrasync")]
-#[command(about = "A Rust-based terrasync application", long_about = None)]
+#[command(name = "rust-deepsync")]
+#[command(about = "A Rust-based deepsync application", long_about = None)]
 #[command(disable_version_flag = true)]
 #[command(after_help = "CONFIGURATION PRIORITY:\n  \
     CLI arguments > config file (-c) > built-in defaults\n\n\
     Parameters marked with 'Also configurable in config file' can be set in a TOML config file.\n\
-    Example: terrasync -c my_config.toml sync src dest")]
+    Example: deepsync -c my_config.toml sync src dest")]
 pub struct Cli {
     /// Path to custom config file (TOML format).
     /// Settings in this file override defaults, and CLI arguments override both.
@@ -227,9 +227,9 @@ pub async fn cli_match() -> error::Result<()> {
     }
     // ========================
 
-    println!(" 🚀 Terrasync {APP_VERSION} | (c) 2025 LenovoNetapp, Inc. \n");
+    println!(" 🚀 Deepsync {APP_VERSION} | (c) 2025 LenovoNetapp, Inc. \n");
 
-    info!(" 🚀 Terrasync {} | (c) 2025 LenovoNetapp, Inc.", APP_VERSION);
+    info!(" 🚀 Deepsync {} | (c) 2025 LenovoNetapp, Inc.", APP_VERSION);
 
     // Execute the subcommand（job 类命令使用 resolved_job_id）
     let job_id_ref = resolved_job_id.as_deref();
@@ -453,7 +453,7 @@ mod sync_transfer_mode_tests {
             (vec![], TransferMode::Direct),
             (vec!["--resume"], TransferMode::Checkpoint),
         ] {
-            let mut args = vec!["terrasync", "sync", "--id", "job", "/src", "/dest"];
+            let mut args = vec!["deepsync", "sync", "--id", "job", "/src", "/dest"];
             args.extend(flags);
             let cli = Cli::try_parse_from(args).unwrap_or_else(|error| panic!("invalid sync flags: {error}"));
             let Commands::Sync { resume, .. } = cli.command else {
@@ -462,7 +462,7 @@ mod sync_transfer_mode_tests {
             assert_eq!(TransferMode::from_resume(resume), expected);
         }
         for obsolete in ["--in-place", "--no-resume"] {
-            assert!(Cli::try_parse_from(["terrasync", "sync", "--id", "job", "/src", "/dest", obsolete]).is_err());
+            assert!(Cli::try_parse_from(["deepsync", "sync", "--id", "job", "/src", "/dest", obsolete]).is_err());
         }
     }
 }

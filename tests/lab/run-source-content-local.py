@@ -35,7 +35,7 @@ def isolated(arguments):
     binary = str(Path(arguments.binary).resolve())
     listed = subprocess.check_output(["timeout", "10", binary, "--list"], text=True)
     assert f"{TEST}: test" in listed.splitlines(), "the exact ignored test must exist"
-    name = f"terrasync-content-{uuid.uuid4().hex[:12]}"
+    name = f"deepsync-content-{uuid.uuid4().hex[:12]}"
     image = os.environ.get("CONTENT_TEST_S3_IMAGE", "rustfs/rustfs:latest")
     container = docker(
         "run", "-d", "--pull", "never", "--name", name, "--network", "none",
@@ -73,7 +73,7 @@ def inside(arguments):
     stopped = threading.Event()
     lock = threading.Lock()
     state = {"mode": "normal", "data_get": [], "writes": 0, "active": 0}
-    with tempfile.TemporaryDirectory(prefix="terrasync-source-content-") as directory:
+    with tempfile.TemporaryDirectory(prefix="deepsync-source-content-") as directory:
         root = Path(directory)
         control = root / "control"
         seen = root / "seen"

@@ -125,7 +125,7 @@ fn command(root: &Path, config: &Path, source: &Path, name: &str) -> Result<Scan
 fn command_for_mode(root: &Path, config: &Path, source: &Path, name: &str, resume: bool) -> Result<ScanCommand> {
     // 普通文件无法作为临时目录，证明扫描不依赖本地暂存。
     fs::write(root.join("tmp-disabled"), b"no scan staging")?;
-    let mut command = Command::new(std::env::var("TERRASYNC_TEST_BINARY")?);
+    let mut command = Command::new(std::env::var("DEEPSYNC_TEST_BINARY")?);
     let log = root.join(format!("{name}.log"));
     let output = fs::File::create(&log)?;
     command
@@ -135,11 +135,11 @@ fn command_for_mode(root: &Path, config: &Path, source: &Path, name: &str, resum
         .arg(config)
         .args(["scan", "--id", "resume_case"])
         .arg(source)
-        .env("TERRASYNC_LAB_SCAN_CHECKPOINT_EVERY_MS", "0")
-        .env_remove("TERRASYNC_LAB_SCAN_PAUSE_AFTER_CHECKPOINT_MS")
-        .env_remove("TERRASYNC_LAB_SCAN_STOP_AFTER_CHECKPOINT")
-        .env_remove("TERRASYNC_LAB_SCAN_FAIL_AFTER_EVENTS")
-        .env_remove("TERRASYNC_LAB_SCAN_FAIL_AFTER_FINALIZING")
+        .env("DEEPSYNC_LAB_SCAN_CHECKPOINT_EVERY_MS", "0")
+        .env_remove("DEEPSYNC_LAB_SCAN_PAUSE_AFTER_CHECKPOINT_MS")
+        .env_remove("DEEPSYNC_LAB_SCAN_STOP_AFTER_CHECKPOINT")
+        .env_remove("DEEPSYNC_LAB_SCAN_FAIL_AFTER_EVENTS")
+        .env_remove("DEEPSYNC_LAB_SCAN_FAIL_AFTER_FINALIZING")
         .stdout(Stdio::from(output.try_clone()?))
         .stderr(Stdio::from(output));
     if resume {
@@ -247,7 +247,7 @@ async fn interrupt_unordered_round(mut scan: ScanCommand, database: &TestDatabas
 }
 
 #[tokio::test]
-#[ignore = "requires ClickHouse and TERRASYNC_TEST_BINARY built with lab-fault-injection"]
+#[ignore = "requires ClickHouse and DEEPSYNC_TEST_BINARY built with lab-fault-injection"]
 async fn unordered_full_and_incremental_restart_cleanly_without_resumable_checkpoints() -> Result {
     let name = format!(
         "ts_scan_unordered_{}",
@@ -385,8 +385,7 @@ async fn interrupt_after_checkpoint(mut scan: ScanCommand, database: &TestDataba
         .fetch_one::<u64>()
         .await
         .unwrap_or_default();
-    scan.command
-        .env("TERRASYNC_LAB_SCAN_PAUSE_AFTER_CHECKPOINT_MS", "10000");
+    scan.command.env("DEEPSYNC_LAB_SCAN_PAUSE_AFTER_CHECKPOINT_MS", "10000");
     let mut process = ChildGuard(scan.command.spawn()?);
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
@@ -442,7 +441,7 @@ async fn interrupt_after_checkpoint(mut scan: ScanCommand, database: &TestDataba
 
 async fn complete(mut scan: ScanCommand) -> Result {
     // 中断夹具用零间隔迅速取得边界；正常完成使用产品的 60 秒间隔。
-    scan.command.env("TERRASYNC_LAB_SCAN_CHECKPOINT_EVERY_MS", "60000");
+    scan.command.env("DEEPSYNC_LAB_SCAN_CHECKPOINT_EVERY_MS", "60000");
     let mut process = ChildGuard(scan.command.spawn()?);
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
@@ -556,7 +555,7 @@ async fn assert_paths(database: &TestDatabase, source: &Path) -> Result {
 }
 
 #[tokio::test]
-#[ignore = "requires ClickHouse and TERRASYNC_TEST_BINARY built with lab-fault-injection"]
+#[ignore = "requires ClickHouse and DEEPSYNC_TEST_BINARY built with lab-fault-injection"]
 async fn finalized_full_scan_reuses_its_sealed_metadata_after_pod_loss() -> Result {
     let name = format!(
         "ts_scan_finalizing_{}",
@@ -580,9 +579,9 @@ async fn finalized_full_scan_reuses_its_sealed_metadata_after_pod_loss() -> Resu
     first
         .command
         // 功能测试强制完整目录边界到期；短扫描成功结束时 SDK 不额外发送最终 checkpoint。
-        .env("TERRASYNC_LAB_SCAN_CHECKPOINT_EVERY_MS", "0")
-        .env("TERRASYNC_LAB_SCAN_FAIL_AFTER_FINALIZING", "1")
-        .env("TERRASYNC_LAB_SCAN_PAUSE_AFTER_CHECKPOINT_MS", "3000");
+        .env("DEEPSYNC_LAB_SCAN_CHECKPOINT_EVERY_MS", "0")
+        .env("DEEPSYNC_LAB_SCAN_FAIL_AFTER_FINALIZING", "1")
+        .env("DEEPSYNC_LAB_SCAN_PAUSE_AFTER_CHECKPOINT_MS", "3000");
     let mut first = ChildGuard(first.command.spawn()?);
     let deadline = Instant::now() + Duration::from_secs(30);
     let checkpoint_cut = loop {
@@ -657,7 +656,7 @@ async fn finalized_full_scan_reuses_its_sealed_metadata_after_pod_loss() -> Resu
 }
 
 #[tokio::test]
-#[ignore = "requires ClickHouse and TERRASYNC_TEST_BINARY built with lab-fault-injection"]
+#[ignore = "requires ClickHouse and DEEPSYNC_TEST_BINARY built with lab-fault-injection"]
 async fn observations_after_an_acknowledged_checkpoint_require_a_new_metadata_cut() -> Result {
     let name = format!(
         "ts_scan_cut_updates_{}",
@@ -687,9 +686,9 @@ async fn observations_after_an_acknowledged_checkpoint_require_a_new_metadata_cu
     write_scan_config(&config, &name, 8)?;
     let mut scan = command(work.path(), &config, &source, "all-directory-checkpoints")?;
     scan.command
-        .env("TERRASYNC_LAB_SCAN_CHECKPOINT_EVERY_MS", "0")
-        .env("TERRASYNC_LAB_SCAN_FAIL_AFTER_FINALIZING", "1")
-        .env("TERRASYNC_LAB_SCAN_PAUSE_AFTER_CHECKPOINT_MS", "300");
+        .env("DEEPSYNC_LAB_SCAN_CHECKPOINT_EVERY_MS", "0")
+        .env("DEEPSYNC_LAB_SCAN_FAIL_AFTER_FINALIZING", "1")
+        .env("DEEPSYNC_LAB_SCAN_PAUSE_AFTER_CHECKPOINT_MS", "300");
     let mut process = ChildGuard(scan.command.spawn()?);
     let deadline = Instant::now() + Duration::from_secs(60);
     let previous_cut = loop {
@@ -749,7 +748,7 @@ async fn observations_after_an_acknowledged_checkpoint_require_a_new_metadata_cu
 }
 
 #[tokio::test]
-#[ignore = "requires ClickHouse and TERRASYNC_TEST_BINARY built with lab-fault-injection"]
+#[ignore = "requires ClickHouse and DEEPSYNC_TEST_BINARY built with lab-fault-injection"]
 async fn killed_scan_resumes_full_and_incremental_without_skips_or_duplicate_events() -> Result {
     let name = format!(
         "ts_scan_resume_{}",
@@ -917,7 +916,7 @@ async fn killed_scan_resumes_full_and_incremental_without_skips_or_duplicate_eve
     assert!(
         !injected
             .command
-            .env("TERRASYNC_LAB_SCAN_FAIL_AFTER_EVENTS", "1")
+            .env("DEEPSYNC_LAB_SCAN_FAIL_AFTER_EVENTS", "1")
             .status()?
             .success()
     );

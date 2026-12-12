@@ -1,8 +1,8 @@
 > 更新：下文提及的 `project_pure_scan`／`ObservedEntryRecord` 独立原型已在原生观察重构中移除；历史分析不代表当前任务入口。当前方案见 [原生观察重构](../specs/2026-11-05-db-native-refactor-design.md)。
 
-# disktree 调研与 TerraSync GUI 数据分析功能建议
+# disktree 调研与 DeepSync GUI 数据分析功能建议
 
-调研日期：2026-10-31。外部源码固定在 [`tobi/disktree@9b18b272`](https://github.com/tobi/disktree/tree/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea)，工作区版本号为 0.11.0。以下外部项目结论来自源码静态检查；没有运行其桌面程序或做性能基准。TerraSync 对照和实现建议见后续章节。
+调研日期：2026-10-31。外部源码固定在 [`tobi/disktree@9b18b272`](https://github.com/tobi/disktree/tree/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea)，工作区版本号为 0.11.0。以下外部项目结论来自源码静态检查；没有运行其桌面程序或做性能基准。DeepSync 对照和实现建议见后续章节。
 
 **建议结论：值得实现。** 首版优先做可下钻的目录矩形树图、容量/数量切换、大小榜单、修改年龄分析、筛选和选择导出；随后把选择转为迁移任务草稿。沿用 Vue 与 ECharts，补后端目录聚合和执行快照身份。历史对比需先增加结果保留能力；物理占用、释放量与自动清理暂不作为首版承诺。
 
@@ -10,11 +10,11 @@
 
 disktree 是围绕“发现占用 → 逐层定位 → 标记 → 复核 → 清理”的磁盘探索工具。它适合借鉴的是从数据可视化走到下一步操作的完整交互，而不只是矩形树图的外观。它的三个主要组成部分为：
 
-| 模块 | 实际职责 | 对 TerraSync 的参考意义 |
+| 模块 | 实际职责 | 对 DeepSync 的参考意义 |
 | --- | --- | --- |
 | `disktree-core` | 扫描、树模型、空间统计、布局、筛选、分类、清理规则，不依赖 UI | 分离统计口径、聚合查询与图表展示 |
 | `disktree-app` | GPUI 桌面界面、选区、导航历史、标记与复核状态 | 借鉴交互和状态管理，不能直接嵌进 Vue GUI |
-| `disktree-scan` | 无 GUI 扫描器，SSH 场景输出元数据流 | 说明远端扫描和本地展示可以解耦；不代表 TerraSync 必须增加 SSH |
+| `disktree-scan` | 无 GUI 扫描器，SSH 场景输出元数据流 | 说明远端扫描和本地展示可以解耦；不代表 DeepSync 必须增加 SSH |
 
 来源：[工作区配置](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/Cargo.toml#L1-L14)、[core 边界](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-core/src/lib.rs#L1-L31)、[桌面依赖](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-app/Cargo.toml#L16-L23)。
 
@@ -24,7 +24,7 @@ disktree 是围绕“发现占用 → 逐层定位 → 标记 → 复核 → 清
 
 2. **区分“面积指标”和“颜色指标”。** Size 按字节分配面积，Files 按文件数量分配面积；Age 依然按字节分配面积，只把颜色切换成修改时间年龄。年龄档位为 7、30、182、365 天及更早。它没有把“年龄”作为可以相加的面积指标。[模式切换](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-app/src/state.rs#L2528-L2549)、[年龄色阶](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-app/src/palette.rs#L66-L81)。
 
-3. **筛选时保持统计含义。** 名称筛选忽略 ASCII 大小写；匹配目录时保留整棵子树，祖先只按匹配后代的字节和数量重新加权；不会把一个匹配父目录及其匹配后代重复计入命中总量。这一点适合用于 TerraSync 的目录前缀和条件筛选。[筛选模型](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-core/src/filter.rs#L1-L35)、[筛选计算](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-core/src/filter.rs#L75-L120)。
+3. **筛选时保持统计含义。** 名称筛选忽略 ASCII 大小写；匹配目录时保留整棵子树，祖先只按匹配后代的字节和数量重新加权；不会把一个匹配父目录及其匹配后代重复计入命中总量。这一点适合用于 DeepSync 的目录前缀和条件筛选。[筛选模型](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-core/src/filter.rs#L1-L35)、[筛选计算](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-core/src/filter.rs#L75-L120)。
 
 4. **标记与执行分离。** 先标记再进入复核页；选中父目录会吸收内部标记，父目录已选时不能再单独选内部路径，避免重复统计。标记以路径存储，绘制定位则使用树下标，重扫后重新解析。远程路径的实际身份还包含远程来源，不能只凭一个绝对路径认定是同一个对象。[标记语义](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-app/src/state.rs#L2101-L2157)、[标记存储](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-app/src/marks.rs#L1-L18)。
 
@@ -33,31 +33,31 @@ disktree 是围绕“发现占用 → 逐层定位 → 标记 → 复核 → 清
 - **逻辑大小和占用空间是不同指标。** 默认测量分配块；Unix 分支使用 `st_blocks × 512`，逻辑长度为另一选项。默认包含隐藏文件，不跟随符号链接，不穿越嵌套挂载点。文件大小不能直接当作对象存储的真实物理占用、账单大小或迁移后的目标占用。[扫描选项](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-core/src/scan.rs#L38-L80)、[分配块测量](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-core/src/scan.rs#L1244-L1274)。
 - **硬链接去重是空间统计，不是内容去重。** 节点保存文件身份，聚合时把重复身份的字节置零；文件数量仍按文件条目累计。哪个目录承担硬链接的字节可能随并行遍历顺序变化。因此“文件数”“唯一文件数”“路径数”不能混用，也不能把该规则直接套到迁移数据量。[节点定义](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-core/src/tree.rs#L65-L98)、[去重聚合](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-core/src/tree.rs#L279-L284)、[叶子与目录处理](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-core/src/tree.rs#L358-L400)。
 - **Age 表达最后修改，不能推导最后访问。** 目录的时间值取后代修改时间最大值。一个多年未修改但每天读取的数据库备份仍可能显示“旧”；因此只能称为“长期未修改”，不能直接称为“无用数据”或“可删除数据”。这是根据聚合实现作出的产品语义判断。[时间聚合](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-core/src/tree.rs#L377-L400)。
-- **回收空间是受条件约束的估计。** disktree 的清理计划只向根所在卷计入可归属该卷的字节，其他卷与来源不明字节另列；README 也明确 APFS 克隆和本地快照会造成统计与实际释放不同。对 TerraSync，建议首先显示“选中逻辑字节数”，再根据协议能力决定是否展示占用和容量，不能承诺同等释放量。[卷归属统计](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-core/src/removal.rs#L70-L112)、[macOS 限制](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/README.md#L103-L113)。
+- **回收空间是受条件约束的估计。** disktree 的清理计划只向根所在卷计入可归属该卷的字节，其他卷与来源不明字节另列；README 也明确 APFS 克隆和本地快照会造成统计与实际释放不同。对 DeepSync，建议首先显示“选中逻辑字节数”，再根据协议能力决定是否展示占用和容量，不能承诺同等释放量。[卷归属统计](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-core/src/removal.rs#L70-L112)、[macOS 限制](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/README.md#L103-L113)。
 
 ## 4. “建议清理”并不是通用智能分析
 
 分类器依靠目录名称、父类别和相邻文件推断。例如 `target` 旁有 `Cargo.toml` 才标为构建产物，`node_modules` 旁有 `package.json` 才标为可重装依赖。它还包含大量开发者个人目录约定，因此更适合个人开发机器，直接用于企业共享盘、NAS 或对象桶会误判。[分类规则](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-core/src/classify.rs#L129-L223)。
 
-`Worth a look` 实际仅包含规则识别的可回收目录、agent worktrees、超过 30 天未修改的 experiments/tries；低于 64 MiB 不显示，按大小排序并截取指定数量。它会避开父子候选重复累加。这是可解释的启发式候选清单，没有证明数据已备份或业务不再需要。TerraSync 值得借用“候选 + 原因 + 数量/大小 + 可复核路径”，但规则应改为用户配置或明确业务条件。[候选实现](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-core/src/insights.rs#L1-L128)。
+`Worth a look` 实际仅包含规则识别的可回收目录、agent worktrees、超过 30 天未修改的 experiments/tries；低于 64 MiB 不显示，按大小排序并截取指定数量。它会避开父子候选重复累加。这是可解释的启发式候选清单，没有证明数据已备份或业务不再需要。DeepSync 值得借用“候选 + 原因 + 数量/大小 + 可复核路径”，但规则应改为用户配置或明确业务条件。[候选实现](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-core/src/insights.rs#L1-L128)。
 
 ## 5. 扫描反馈和规模上的取舍
 
 本地扫描采用 rayon 目录任务和完成计数，子目录完成后向父目录提交节点，最后自底向上聚合。进度只维护当前计数、取消状态和有上限的错误详情；没有已知总量时显示累计值，而不猜测完成百分比。扫描中的预览使用最多 128 个顶层桶和一个溢出桶，不维护另一份逐文件树；预览只是已观察贡献，不能当最终目录大小。GUI 对预览按约一秒节流。值得学习的是“有限状态、有限更新、临时结果明确标识”。[扫描结构](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-core/src/scan.rs#L1-L16)、[进度结构](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-core/src/scan.rs#L84-L124)、[预览桶](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-core/src/scan_preview.rs#L1-L64)、[GUI 节流](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-app/src/state.rs#L1382-L1400)。
 
-**不要照搬完整内存树到浏览器。** 当前 `Node` 的结构体大小测试固定为 88 字节，尚未计入名字、子数组等堆分配；一千万节点仅结构体本体就约 0.88 GB。SSH Unix helper 通过深度优先流式输出使辅助端内存随打开祖先增长，但桌面接收端仍保留全树，整体不是常量内存方案。TerraSync 更适合后端持有明细或聚合结果、前端按目录按层获取；这是架构建议，不是 disktree 已实现的 Web 功能。[节点大小测试](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-core/src/tree.rs#L436-L446)、[远程流式遍历](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-core/src/remote_walk.rs#L1-L20)。
+**不要照搬完整内存树到浏览器。** 当前 `Node` 的结构体大小测试固定为 88 字节，尚未计入名字、子数组等堆分配；一千万节点仅结构体本体就约 0.88 GB。SSH Unix helper 通过深度优先流式输出使辅助端内存随打开祖先增长，但桌面接收端仍保留全树，整体不是常量内存方案。DeepSync 更适合后端持有明细或聚合结果、前端按目录按层获取；这是架构建议，不是 disktree 已实现的 Web 功能。[节点大小测试](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-core/src/tree.rs#L436-L446)、[远程流式遍历](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-core/src/remote_walk.rs#L1-L20)。
 
-## 6. 不适合直接迁入 TerraSync 的部分
+## 6. 不适合直接迁入 DeepSync 的部分
 
 - GPUI/Omarchy 桌面栈、系统主题和本机文件管理器交互；现有 Web GUI 应保持自身组件体系。
 - 把桌面内存树和布局代码整套搬进浏览器；优先借鉴数据语义和交互。
 - 把路径名规则判定为企业数据可删除依据。
-- 第一版便复制清理器。disktree 的本地清理有独立保护与复核机制；SSH 模式在执行入口直接禁用清理，只能导出选项。TerraSync 更适合先把选区交给既有迁移任务或导出清单，再单独设计清理流程。[本地清理机制](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-core/src/removal.rs#L1-L16)、[远程执行入口](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-app/src/state.rs#L2554-L2567)。
+- 第一版便复制清理器。disktree 的本地清理有独立保护与复核机制；SSH 模式在执行入口直接禁用清理，只能导出选项。DeepSync 更适合先把选区交给既有迁移任务或导出清单，再单独设计清理流程。[本地清理机制](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-core/src/removal.rs#L1-L16)、[远程执行入口](https://github.com/tobi/disktree/blob/9b18b272ca3c5a145f6ff58eaf89dc4d311eeaea/crates/disktree-app/src/state.rs#L2554-L2567)。
 
-以上为外部项目的已验证事实与借鉴边界。以下结合 TerraSync 实际实现给出建议。
+以上为外部项目的已验证事实与借鉴边界。以下结合 DeepSync 实际实现给出建议。
 
 
-## 7. TerraSync 当前实现与可复用基础
+## 7. DeepSync 当前实现与可复用基础
 
 以下按本地提交 `65bcbbcc29a3ba414f3ef83a5295fefb13df5f17` 分析；这些是源码核查结论，尚未运行 GUI、扫描基准或真实存储测试。
 
@@ -93,9 +93,9 @@ disktree 是围绕“发现占用 → 逐层定位 → 标记 → 复核 → 清
 
 ## 8. 哪些功能值得实现
 
-本节是针对 TerraSync 的产品与实现建议，不是 disktree 已具备的功能清单。
+本节是针对 DeepSync 的产品与实现建议，不是 disktree 已具备的功能清单。
 
-| 优先级 | 功能 | 在 TerraSync 中的实际价值 | 建议范围 |
+| 优先级 | 功能 | 在 DeepSync 中的实际价值 | 建议范围 |
 | --- | --- | --- | --- |
 | P0 | 目录矩形树图 + 面包屑下钻 | 快速回答“哪个业务目录占容量”，把概览落实到路径 | 单击选择显示详情，双击/明确按钮进入；返回上级；与列表保持同步 |
 | P0 | 按逻辑容量 / 文件数量切换面积 | 同时找出大文件集中区和海量小文件目录，帮助评估迁移负载 | 文件数口径明确；零字节文件通过数量模式及列表可见 |
@@ -103,7 +103,7 @@ disktree 是围绕“发现占用 → 逐层定位 → 标记 → 复核 → 清
 | P0 | 名称、路径、类型、大小、修改年龄筛选 | 找出“某目录内超过阈值且多年未修改的数据” | 先筛选再聚合；所有图和列表用同一过滤范围，显示筛选后总量 |
 | P0 | 修改年龄分布与着色 | 发现归档候选数据，补足现有年龄图只有数量的不足 | 容量/数量双口径；目录详情展示年龄分布；不直接称为冷数据 |
 | P0 | 选中路径清单、去重、导出 | 把发现的范围交给后续处理和评估 | 父目录包含已选子项时避免重复计数；导出带端点/根/快照身份的 CSV/JSON |
-| P1 | 从选择创建迁移 / 校验任务草稿 | 最能体现 TerraSync 自身价值的功能 | 单目录先复用路径配置；复杂筛选复用条件构建器；任意离散文件集合需新增 manifest 能力 |
+| P1 | 从选择创建迁移 / 校验任务草稿 | 最能体现 DeepSync 自身价值的功能 | 单目录先复用路径配置；复杂筛选复用条件构建器；任意离散文件集合需新增 manifest 能力 |
 | P1 | 小文件密度和迁移准备度 | 找出容量不大但文件数很多、可能拖慢迁移的目录 | 小文件数与占比、平均大小、路径深度；只给候选提示，不凭均值预测准确耗时 |
 | P1 | 扫描中一级目录预览 | 长扫描时及早知道数据分布与扫描活动 | 有界桶、限频、显示“已观测”；不伪造百分比，不把部分结果作为完整快照 |
 | P2 | 两次完整扫描的容量变化 / 增长榜单 | 长期容量治理和迁移效果回看 | 先保留不可变快照并绑定执行；同源、同根、同规则才适合直接比较 |
@@ -116,8 +116,8 @@ P0 表示首版值得覆盖的核心范围；其中“完成态、范围与执�
 - **GPUI 界面与桌面集成。** 当前 GUI 是 Web，直接沿用 Vue/Naive UI/ECharts；Linux 主题、终端打开、本地文件管理器和大量桌面快捷键的投入回报有限。浏览器可能运行在另一台机器上，不能把服务端路径当成浏览器本机路径。
 - **disktree 的开发者目录分类规则。** target、node_modules、工具链或 agent 临时目录规则对个人开发机有用，对企业 NAS/S3 容量分析不足。先按类型、年龄、业务路径分析，再考虑用户自定义规则。
 - **一键清理和可释放空间预测。** 首版优先生成迁移任务草稿或导出选择清单；缺少各后端物理容量和数据保护信息时不做释放量承诺。
-- **复制其本地扫描器、SSH helper 与 NTFS 快速扫描。** TerraSync 已有存储适配和遍历层，增加第二套扫描链会使协议、过滤和元数据语义分叉。
-- **把整棵文件树发到浏览器。** disktree 桌面端全树驻留内存；TerraSync 需按目录查询聚合和分页明细，单屏渲染量保持有界。
+- **复制其本地扫描器、SSH helper 与 NTFS 快速扫描。** DeepSync 已有存储适配和遍历层，增加第二套扫描链会使协议、过滤和元数据语义分叉。
+- **把整棵文件树发到浏览器。** disktree 桌面端全树驻留内存；DeepSync 需按目录查询聚合和分页明细，单屏渲染量保持有界。
 - **仅凭大小/时间判断重复文件。** 这不能证明内容相同；若以后实现内容去重分析，应独立设计哈希采集、读流量和一致性成本。
 
 ## 9. 推荐页面形态
@@ -208,6 +208,6 @@ snapshot_id 应是不会重用的结果版本；现有 scan generation 是交替
 | 第二阶段：分析进入任务 | 单目录与规则选择创建迁移草稿、小文件分析、预览与清单能力 | 父子选择不重复；路径边界正确；生成任务范围与分析选择一致 |
 | 第三阶段：长期治理 | 历史快照保留、目录增长榜单、同范围对比、自定义分类、版本分析 | 比较口径一致；快照保留和删除可控；解释新增/减少量的来源 |
 
-有价值的验证场景包括：空目录、零字节文件、无扩展名、直属大文件、百万孩子目录、深层路径、未知大小/时间、符号链接、硬链接、S3 虚拟前缀与多版本、筛选下父子目录、取消/错误/数据库写失败、旧执行与最新执行切换。性能应使用 TerraSync 的真实目标规模测试后确定，不沿用 disktree 桌面截图推断。
+有价值的验证场景包括：空目录、零字节文件、无扩展名、直属大文件、百万孩子目录、深层路径、未知大小/时间、符号链接、硬链接、S3 虚拟前缀与多版本、筛选下父子目录、取消/错误/数据库写失败、旧执行与最新执行切换。性能应使用 DeepSync 的真实目标规模测试后确定，不沿用 disktree 桌面截图推断。
 
 **首版建议：把“在哪些目录、什么数据、多少容量/文件、多久未修改、能否形成迁移范围”做完整。** 最具产品价值的后续闭环是“分析 → 选择 → 迁移或归档任务草稿”；历史治理和空间清理可分别评估后续需求。
