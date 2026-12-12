@@ -14,7 +14,7 @@ use crate::consumer::ConsumerManager;
 use crate::error::CopyStep;
 use crate::error::{AppError, Result, StorageError};
 use crate::file_copy::selection::unrepresentable_object;
-use crate::file_copy::{CopiedPublication, metadata::captured_metadata_plan};
+use crate::file_copy::{CopiedPublication, metadata::source_cleanup_metadata_plan};
 use crate::storage_factory::{StorageContext, path};
 use task_model::{SourcePresence, TargetRetention, TargetRetentionReason};
 
@@ -212,7 +212,7 @@ async fn remove_entry(
             }
             published.into_target(entry)?
         }
-        None => captured_metadata_plan(destination.storage(), view)?
+        None => source_cleanup_metadata_plan(destination.storage(), view)?
             .verify_published(
                 destination.storage(),
                 entry.path(),
@@ -372,6 +372,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn source_cleanup_tolerates_access_time_drift_but_rejects_modified_time_drift() -> Result<()> {
+        use std::fs::{File, FileTimes};
+
+        let root = tempfile::tempdir()?;
+        let destination_root = tempfile::tempdir()?;
+        let source_path = root.path().join("file");
+        let destination_path = destination_root.path().join("file");
+        std::fs::write(&source_path, b"payload")?;
+        let source = create_storage(root.path().to_str().unwrap(), CreateStorageOptions::default()).await?;
+        let target = create_storage(
+            destination_root.path().to_str().unwrap(),
+            CreateStorageOptions::default(),
+        )
+        .await?;
+        let entry = Arc::new(observe_path(source.storage(), Path::new("file")).await?);
+        copy_file(&source, &target, &entry, CopyOptions::default(), None).await?;
+        let file = File::open(&destination_path)?;
+        let modified = file.metadata()?.modified()?;
+        file.set_times(FileTimes::new().set_modified(modified + Duration::from_secs(60)))?;
+        assert!(matches!(
+            remove_entry(&source, &target, &entry).await,
+            Err(AppError::StorageError(StorageError::MetadataVerification(_)))
+        ));
+        assert!(source_path.exists());
+
+        file.set_times(
+            FileTimes::new()
+                .set_modified(modified)
+                .set_accessed(modified + Duration::from_secs(60)),
+        )?;
+        remove_entry(&source, &target, &entry).await?;
+        assert!(!source_path.exists());
+        assert_eq!(std::fs::read(destination_path)?, b"payload");
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn child_removal_does_not_replace_the_original_directory_mtime() -> Result<()> {
         let source_root = tempfile::tempdir()?;
         let target_root = tempfile::tempdir()?;
@@ -460,7 +497,14 @@ mod tests {
             .with_timestamps(ObservationMode::InlineOnly)
             .with_ownership_mode(ObservationMode::InlineOnly);
         let entry = observe_path_with_plan(source.storage(), Path::new("file"), plan).await?;
-        assert_eq!(entry.metadata().xattrs().value(), Some(&attributes(b"before")));
+        let fixture_attribute = |entry: &ObservedEntry| {
+            entry
+                .metadata()
+                .xattrs()
+                .value()
+                .and_then(|attrs| attrs.iter().find(|attr| attr.name() == b"user.cleanup-proof").cloned())
+        };
+        assert_eq!(fixture_attribute(&entry), attributes(b"before").pop());
         copy_file(&source, &target, &Arc::new(entry.clone()), CopyOptions::default(), None).await?;
         source
             .storage()
@@ -476,8 +520,8 @@ mod tests {
             if families == [MetadataFamily::Xattrs]));
         let actual_source = observe_path_with_plan(source.storage(), Path::new("file"), plan).await?;
         let actual_target = observe_path_with_plan(target.storage(), Path::new("file"), plan).await?;
-        assert_eq!(actual_source.metadata().xattrs().value(), Some(&attributes(b"after")));
-        assert_eq!(actual_target.metadata().xattrs().value(), Some(&attributes(b"before")));
+        assert_eq!(fixture_attribute(&actual_source), attributes(b"after").pop());
+        assert_eq!(fixture_attribute(&actual_target), attributes(b"before").pop());
         assert_eq!(std::fs::read(source_root.path().join("file"))?, b"payload");
         assert_eq!(std::fs::read(target_root.path().join("file"))?, b"payload");
         Ok(())
