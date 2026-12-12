@@ -78,8 +78,12 @@ impl Drop for RunningTaskGuard {
     }
 }
 
-fn task_outcome(result: &Result<()>, cancel: &CancellationToken) -> (TaskStatus, Option<String>) {
-    if cancel.is_cancelled() {
+fn task_outcome(task_type: &TaskType, result: &Result<()>, cancel: &CancellationToken) -> (TaskStatus, Option<String>) {
+    if *task_type == TaskType::Sync {
+        if cancel.is_cancelled() && matches!(result, Err(WebError::AppError(error)) if error.is_copy_cancellation()) {
+            return (TaskStatus::Cancelled, None);
+        }
+    } else if cancel.is_cancelled() {
         // 用户动作仍记为取消，但数据库结果不确定不能在执行记录中丢失。
         let error = match result {
             Err(
@@ -236,7 +240,7 @@ impl TaskRunner {
                         &execution_id,
                         &job_id,
                         &job_dir,
-                        task_type,
+                        &task_type,
                         &task_config,
                         &source_url,
                         dest_url.as_deref(),
@@ -247,7 +251,7 @@ impl TaskRunner {
                 }
                 .await;
 
-                let (final_status, error_msg) = task_outcome(&result, &cancel_token);
+                let (final_status, error_msg) = task_outcome(&task_type, &result, &cancel_token);
                 let storage_error = if final_status == TaskStatus::Failed {
                     match &result {
                         Err(WebError::AppError(error)) => match error.storage_error() {
@@ -363,7 +367,7 @@ impl TaskRunner {
 /// 执行具体的迁移任务（调用 app 层）；统计数据由 `is_final` 回调写入 `SQLite`
 #[allow(clippy::too_many_arguments)]
 async fn run_migration_task(
-    task_id: &str, execution_id: &str, job_id: &str, job_dir: &str, task_type: TaskType, task_config: &TaskConfig,
+    task_id: &str, execution_id: &str, job_id: &str, job_dir: &str, task_type: &TaskType, task_config: &TaskConfig,
     source_url: &str, dest_url: Option<&str>, cancel_token: CancellationToken, config_repo: Arc<dyn ConfigRepository>,
 ) -> Result<()> {
     // 从 SQLite 读取 ClickHouse 配置，覆盖 AppConfig 全局配置并校验连通性
@@ -481,10 +485,13 @@ mod resume_tests {
     fn user_pause_cannot_be_reported_as_completed_or_failed() {
         let token = CancellationToken::new();
         token.cancel();
-        assert_eq!(task_outcome(&Ok(()), &token).0, TaskStatus::Cancelled);
+        assert_eq!(task_outcome(&TaskType::Scan, &Ok(()), &token).0, TaskStatus::Cancelled);
         let failure = Err(WebError::ValidationError("scan paused".into()));
-        assert_eq!(task_outcome(&failure, &token).0, TaskStatus::Cancelled);
-        assert_eq!(task_outcome(&failure, &CancellationToken::new()).0, TaskStatus::Failed);
+        assert_eq!(task_outcome(&TaskType::Scan, &failure, &token).0, TaskStatus::Cancelled);
+        assert_eq!(
+            task_outcome(&TaskType::Scan, &failure, &CancellationToken::new()).0,
+            TaskStatus::Failed
+        );
     }
 
     #[test]
@@ -497,9 +504,36 @@ mod resume_tests {
             termination: None,
         };
         let result = Err(WebError::from(AppError::from(error)));
-        let (status, detail) = task_outcome(&result, &token);
+        let (status, detail) = task_outcome(&TaskType::Scan, &result, &token);
         assert_eq!(status, TaskStatus::Cancelled);
         assert!(detail.is_some_and(|value| value.contains("ClickHouse unavailable")));
+    }
+
+    #[test]
+    fn migration_outcome_retains_failures_and_success_when_user_cancellation_races() {
+        let token = CancellationToken::new();
+        token.cancel();
+        let cancelled = Err(WebError::from(AppError::from(StorageError::Cancelled)));
+        assert_eq!(
+            task_outcome(&TaskType::Sync, &cancelled, &token),
+            (TaskStatus::Cancelled, None)
+        );
+        let preflight = Err(WebError::from(AppError::ObservationScanCancelled));
+        assert_eq!(
+            task_outcome(&TaskType::Sync, &preflight, &token),
+            (TaskStatus::Cancelled, None)
+        );
+        let failure = Err(WebError::from(AppError::CopyPhaseFailures {
+            source: Box::new(StorageError::Cancelled.into()),
+            additional: vec![AppError::from(DatabaseError::ClusterProbeIncomplete)],
+        }));
+        let (status, error) = task_outcome(&TaskType::Sync, &failure, &token);
+        assert_eq!(status, TaskStatus::Failed);
+        assert!(error.is_some());
+        assert_eq!(
+            task_outcome(&TaskType::Sync, &Ok(()), &token),
+            (TaskStatus::Completed, None)
+        );
     }
 
     #[test]

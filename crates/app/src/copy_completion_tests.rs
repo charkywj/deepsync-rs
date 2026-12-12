@@ -407,8 +407,10 @@ async fn query_failure_does_not_hide_already_failed_directory() -> Result<()> {
     )
     .await;
     let error = result.err().ok_or(AppError::ScanWorkerStopped)?;
-    assert!(matches!(error, AppError::DatabaseError(DatabaseError::ConfigError(_))));
-    manager.record_task_error(&error).await;
+    assert!(matches!(&error, AppError::CopyPhaseFailures { source, additional }
+        if source.is_reported_copy_failure()
+            && matches!(additional.as_slice(), [AppError::DatabaseError(DatabaseError::ConfigError(_))])));
+    manager.record_migration_error(&error).await;
     let saved: StatisticsCheckpoint = serde_json::from_str(&manager.statistics_checkpoint().await?)?;
     let events = saved.callback.outbox.archive_prefix();
     assert_eq!(events.len(), 2);
