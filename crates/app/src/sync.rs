@@ -157,7 +157,12 @@ pub(crate) fn parse_size(size: &str) -> Result<usize> {
     dest = %redact_storage_url(&config.dest_path),
 ))]
 pub async fn sync(config: SyncJobConfig) -> Result<()> {
-    SyncOrchestrator::new_local(config).run().await
+    sync_with_cancellation(config, CancellationToken::new()).await
+}
+
+/// 使用调用方的取消信号执行本地迁移。
+pub async fn sync_with_cancellation(config: SyncJobConfig, cancel: CancellationToken) -> Result<()> {
+    Box::pin(SyncOrchestrator::new_local(config).run_with_cancellation(cancel)).await
 }
 
 /// 按任务及执行身份读取已归档的增量复制明细。

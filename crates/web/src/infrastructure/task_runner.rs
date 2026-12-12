@@ -435,7 +435,7 @@ async fn run_migration_task(
                 delete_target: false,
                 concurrency: task_config.concurrency,
             };
-            app::sync::sync(config).await?;
+            app::sync::sync_with_cancellation(config, cancel_token).await?;
             Ok(())
         }
         TaskType::IntegrityCheck => {
