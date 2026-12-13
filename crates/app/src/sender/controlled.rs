@@ -415,10 +415,7 @@ impl Coordinator {
             return;
         };
         // 中断数据操作不能抹去先前已获得的源元数据失败。
-        if completion
-            .result
-            .as_ref()
-            .is_err_and(|error| error.is_copy_cancellation())
+        if completion.result.as_ref().is_err_and(AppError::is_copy_cancellation)
             && let Some(failure) = captured_failure(&completion.work.entry)
         {
             completion.result = Err(failure.into());
@@ -444,10 +441,8 @@ impl Coordinator {
             self.fail(error);
             self.report_captured(&completion.work.entry).await;
         }
-        let cancelled_only = completion
-            .result
-            .as_ref()
-            .is_err_and(|error| error.is_copy_cancellation());
+        let cancelled_only =
+            self.cancel.is_cancelled() && completion.result.as_ref().is_err_and(AppError::is_copy_cancellation);
         if !cancelled_only && let Err(error) = running.executor.publish(completion).await {
             if error.is_reported_copy_failure() {
                 self.failure.get_or_insert(error);

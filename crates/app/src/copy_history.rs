@@ -11,7 +11,6 @@ use crate::error::{AppError, Result, StorageError};
 use crate::file_copy::selection::skip_unrepresentable;
 use crate::file_copy::{CopyOptions, VersionCopyScope, VersionFailureContext, copy_versions, retain_version};
 use crate::storage_factory::StorageContext;
-use crate::task_stream::combine_copy_results;
 
 #[derive(Clone, Copy)]
 pub(crate) enum HistoryCompletion {
@@ -225,8 +224,16 @@ impl HistoryCopyWorker {
                 state.change = Some(merge_change(state.change, change));
             }
             Ok(()) => {}
-            Err(error) if error.is_copy_cancellation() => {
-                return combine_copy_results([self.reported_failure(), Err(error)]);
+            Err(error)
+                if self
+                    .context
+                    .options
+                    .cancel
+                    .as_ref()
+                    .is_some_and(|cancel| cancel.is_cancelled())
+                    && error.is_copy_cancellation() =>
+            {
+                return self.reported_failure().and(Err(error));
             }
             Err(error) if error.stops_event_pipeline() => return Err(error),
             Err(error) => {

@@ -212,11 +212,13 @@ impl StorageError {
     }
     pub fn is_cancelled(&self) -> bool {
         match self {
-            Self::Cancelled | Self::MetadataVerification(MetadataVerificationError::Cancelled) => true,
+            Self::Cancelled
+            | Self::MetadataVerification(MetadataVerificationError::Cancelled)
+            | Self::NamespaceRead(NamespaceReadFailure::Cancelled { .. }) => true,
             Self::MetadataApplication(error) => metadata_cancelled(error),
-            Self::NamespaceRead(NamespaceReadFailure::Cancelled { .. }) => true,
-            Self::Role(source) | Self::SourceCleanupContentUnverified { source, .. } => role_cancelled(source),
-            Self::TargetPersistenceUnconfirmed { source, .. } => role_cancelled(source),
+            Self::Role(source)
+            | Self::SourceCleanupContentUnverified { source, .. }
+            | Self::TargetPersistenceUnconfirmed { source, .. } => role_cancelled(source),
             Self::SourcePurgeRefused { source, .. } => iter::once(source.source.as_ref())
                 .chain(source.additional.iter().map(|(_, cause)| cause))
                 .all(role_cancelled),
