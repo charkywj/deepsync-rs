@@ -27,7 +27,9 @@ jobs:
           cache: npm
           cache-dependency-path: web-ui/package-lock.json
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          npx playwright install --with-deps chromium
       - run: npm run test:e2e
 
   end-to-end:
