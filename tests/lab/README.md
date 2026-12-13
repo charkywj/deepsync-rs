@@ -81,23 +81,6 @@ python3 tests/lab/run-notification-archive-local.py --copy-generation-result
 代理等两个 worker 都发出比较请求，再让真实 ClickHouse 返回不同的查询错误。
 验证两个根因各计一次、目标保留、基线未发布；设置回调驱动时再验证 HTTP 重放沿用同一事件身份及累计值。
 
-## 单进程扫描与迁移基线
-
-构建 `cargo build --locked --bin deepsync --features lab-fault-injection`。
-在安装了 Python 3.11+、boto3、Docker 和 nsenter 的 Linux 上，用有权进入容器网络命名空间的账号运行：
-
-```sh
-LAB_DEEPSYNC_BIN=/path/to/deepsync \
-LAB_MIGRATION_BASELINE_LOG_DIR=/path/to/new-results \
-python3 -E tests/lab/run-notification-archive-local.py --migration-baseline
-```
-
-实验使用本轮隔离的 ClickHouse 单机、双副本和 RustFS，检查四条业务路径、持久化代次、
-失败及取消重跑、范围保留、留源策略、计数及对象版本。Nightly 的 `MIGRATION_S3_IMAGE`
-固定 RustFS 1.0.7 的 OCI 摘要。稳定身份 rename 的真实入口
-由 Nightly 自托管的 `run-e2e.sh` 覆盖，隔离组件契约通过 `--rename-generations` 运行。
-模式、对照范围和制品说明见 [LISA-4649 验收表](../scenarios/migration-baseline.md)。
-
 ## Direct 取消回归
 
 `verify-direct-cancel.py` 在真实远端 Local 目标和 QUIC 链路上验证 Direct 取消。

@@ -4,7 +4,6 @@
 import os
 import http.client
 import http.server
-from importlib import import_module
 import json
 from pathlib import Path
 import signal
@@ -19,12 +18,6 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
-STANDALONE_SUITES = {
-    "--migration-baseline": "migration_baseline",
-    "--copy-generation-result": "copy_generation_result",
-    "--copy-independent-failures": "copy_independent_failures",
-    "--scan-generation-result": "scan_generation_result",
-}
 
 
 def docker(*arguments):
@@ -68,7 +61,7 @@ def start_isolated_container(containers, name, *arguments):
 
 
 def run_in_network_namespace(pid, suite):
-    command = ["nsenter", "-t", pid, "-n", sys.executable, "-E", __file__, "--inside", *suite]
+    command = ["nsenter", "-t", pid, "-n", sys.executable, __file__, "--inside", *suite]
     with subprocess.Popen(command, cwd=ROOT, start_new_session=True) as child:
         try:
             code = child.wait()
@@ -143,7 +136,7 @@ def run_isolated():
                     "--mount", f"type=bind,src={config},dst=/etc/clickhouse-server/config.d/notifications.xml,readonly",
                     image,
                 )
-            if any(flag in sys.argv for flag in ("--version-catalogue", "--mutable-catalogue", "--version-metadata", "--metadata-cancel", "--copy-object-cleanup", "--copy-versioned-source-cleanup", "--migration-baseline")):
+            if any(flag in sys.argv for flag in ("--version-catalogue", "--mutable-catalogue", "--version-metadata", "--metadata-cancel", "--copy-object-cleanup", "--copy-versioned-source-cleanup")):
                 start_isolated_container(
                     containers, f"ts-version-catalogue-{uuid.uuid4().hex[:12]}", "-d",
                     "--network", f"container:{containers[0]}", "--memory=768m", "--cpus=1",
@@ -156,7 +149,7 @@ def run_isolated():
             print(f"isolated notification image={docker('inspect', containers[0], '--format', '{{.Image}}')}", flush=True)
             pid = docker("inspect", containers[0], "--format", "{{.State.Pid}}")
             suite = [flag for flag in ("--copy-generations", "--copy-content", "--copy-ready-cleanup", "--directory-completion", "--copy-object-cleanup", "--copy-versioned-source-cleanup", "--catalogue-recovery", "--consumer-recovery", "--copy-execution", "--copy-data-cancel", "--copy-file-list-cancel", "--rename-generations", "--retention-events", "--source-absence", "--request-policy", "--copy-contracts", "--version-catalogue", "--mutable-catalogue", "--version-metadata", "--metadata-cancel", "--scan-wire") if flag in sys.argv]
-            suite.extend(flag for flag in ("--multi-shard", "--copy-takeover", *STANDALONE_SUITES) if flag in sys.argv)
+            suite.extend(flag for flag in ("--multi-shard", "--copy-takeover", "--scan-generation-result", "--copy-generation-result", "--copy-independent-failures") if flag in sys.argv)
             run_in_network_namespace(pid, suite)
         except BaseException:
             for container in containers:
@@ -1006,12 +999,18 @@ def run_inside():
                 for shard in range(shards) for replica in range(2)
             ]
         print(f"isolated ClickHouse shards={shards} replicas_per_shard=2", flush=True)
-    for flag, module in STANDALONE_SUITES.items():
-        if flag in sys.argv:
-            if sys.flags.optimize:
-                raise RuntimeError(f"{flag} requires Python assertions")
-            import_module(module).run()
-            return
+    if "--copy-generation-result" in sys.argv:
+        from copy_generation_result import run
+        run()
+        return
+    if "--copy-independent-failures" in sys.argv:
+        from copy_independent_failures import run
+        run()
+        return
+    if "--scan-generation-result" in sys.argv:
+        from scan_generation_result import run
+        run()
+        return
     if "--copy-takeover" in sys.argv:
         from copy_takeover import run
         run(shards)

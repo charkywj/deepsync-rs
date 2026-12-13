@@ -18,15 +18,9 @@ use task_model::observation::ObservedView;
 
 /// 从已捕获的值编译计划；不回读源端，也不修改最终路径。
 pub(crate) fn copied_metadata_plan(destination: &Storage, entry: ObservedView<'_>) -> Result<MetadataPlan> {
-    compile_copy_metadata(destination, entry, entry.metadata())
-}
-
-fn compile_copy_metadata(
-    destination: &Storage, entry: ObservedView<'_>, observations: &MetadataObservations,
-) -> Result<MetadataPlan> {
     let staged = destination.staged_destination()?;
     let target = staged.copied_metadata_target();
-    let ownership = observations.ownership_mode().value();
+    let ownership = entry.metadata().ownership_mode().value();
     let mode = entry.mode().map(|mode| mode & 0o7777);
     let owner_permitted = ownership.is_none_or(|owner| staged.may_set_owner(owner.uid, owner.gid));
     let ownership_target = match target.map(|target| target.ownership) {
@@ -48,7 +42,7 @@ fn compile_copy_metadata(
         .with_acl(
             if !matches!(target.map(|target| target.acl), Some(CopiedAclTarget::Encoding(_)))
                 || matches!(
-                    observations.acl(),
+                    entry.metadata().acl(),
                     MetadataObservation::NotRequested | MetadataObservation::NotApplicable
                 )
             {
@@ -60,7 +54,7 @@ fn compile_copy_metadata(
         .with_xattrs(
             if !target.is_some_and(|target| target.xattrs == CopiedValueTarget::Supported)
                 || matches!(
-                    observations.xattrs(),
+                    entry.metadata().xattrs(),
                     MetadataObservation::NotRequested | MetadataObservation::NotApplicable
                 )
             {
@@ -71,7 +65,7 @@ fn compile_copy_metadata(
         )
         .with_ownership_mode(
             if !matches!(
-                observations.ownership_mode(),
+                entry.metadata().ownership_mode(),
                 MetadataObservation::NotRequested | MetadataObservation::NotApplicable
             ) && matches!(
                 target.map(|target| target.ownership),
@@ -85,7 +79,7 @@ fn compile_copy_metadata(
             },
         )
         .with_timestamps(
-            if observations.timestamps().value().is_some()
+            if entry.metadata().timestamps().value().is_some()
                 && matches!(timestamps, TimestampTargetCapability::Supported(_))
             {
                 MetadataPolicy::AllowKnownLoss
@@ -96,7 +90,7 @@ fn compile_copy_metadata(
         .with_tags(
             if !target.is_some_and(|target| target.tags == CopiedValueTarget::Supported)
                 || matches!(
-                    observations.tags(),
+                    entry.metadata().tags(),
                     MetadataObservation::NotRequested | MetadataObservation::NotApplicable
                 )
             {
@@ -107,7 +101,7 @@ fn compile_copy_metadata(
         );
     Ok(compile_copied_metadata_plan(
         &MetadataPlanRequest {
-            observations,
+            observations: entry.metadata(),
             target: MetadataTarget {
                 acl: match target.map(|target| target.acl) {
                     Some(CopiedAclTarget::Encoding(encoding)) => AclTarget::Encoding(encoding),
@@ -202,27 +196,6 @@ pub(crate) async fn set_entry_metadata(
 
 /// 核对捕获结果并编译计划；不查询源端，也不应用目标元数据。
 pub(crate) fn captured_metadata_plan(storage: &Storage, view: ObservedView<'_>) -> Result<MetadataPlan> {
-    validate_captured_metadata(view)?;
-    copied_metadata_plan(storage, view)
-}
-
-/// 访问时间在发布完成后可随任一端的正常读取变化，删源复核使用其余复制属性。
-pub(crate) fn source_cleanup_metadata_plan(storage: &Storage, view: ObservedView<'_>) -> Result<MetadataPlan> {
-    validate_captured_metadata(view)?;
-    let mut observations = view.metadata().clone();
-    if let MetadataObservation::Value { value, provenance } = observations.timestamps().clone() {
-        observations.set_timestamps(MetadataObservation::Value {
-            value: TimestampMetadata {
-                accessed: None,
-                ..value
-            },
-            provenance,
-        });
-    }
-    compile_copy_metadata(storage, view, &observations)
-}
-
-fn validate_captured_metadata(view: ObservedView<'_>) -> Result<()> {
     let failures: Vec<_> = view.metadata().failures().collect();
     if !failures.is_empty() {
         return Err(StorageError::SourceMetadataAcquisitionFailed {
@@ -231,7 +204,7 @@ fn validate_captured_metadata(view: ObservedView<'_>) -> Result<()> {
             failures,
         });
     }
-    Ok(())
+    copied_metadata_plan(storage, view)
 }
 
 pub(crate) async fn set_item_metadata(

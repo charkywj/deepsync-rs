@@ -9,17 +9,16 @@ use task_model::TransferMode;
 use task_model::migration::{
     CopyGenerationPhase, CopyGenerationPlan, CopyRequestDescriptor, MigrationMode, MigrationReport,
 };
-use tokio::select;
 use tokio_util::sync::CancellationToken;
 use tracing::info;
 use utils::app_config::AppConfig;
 
-use super::{SyncOrchestrator, copy_phase};
+use super::SyncOrchestrator;
 use crate::consumer::ConsumerManager;
 use crate::copy_completion;
 use crate::copy_execution::{CopyDatabaseExecution, CopyLease, begin_copy_catalogue, compile_copy_request};
 use crate::copy_root::CopyRootMetadata;
-use crate::error::{AppError, Result, StorageError};
+use crate::error::{AppError, Result};
 use crate::file_copy::transfer as copy_transfer;
 use crate::migration_plan::MigrationPlan;
 use crate::source_cleanup::{SourceCleanupCheck, remove_confirmed_sources};
@@ -33,11 +32,8 @@ pub(super) struct RemainingSourceCleanup {
 
 impl SyncOrchestrator {
     pub(super) async fn run_local_prepared(
-        &self, app_config: &AppConfig, consumers: &mut ConsumerManager, requested: &CancellationToken,
+        &self, app_config: &AppConfig, consumers: &mut ConsumerManager,
     ) -> Result<()> {
-        if requested.is_cancelled() {
-            return Err(StorageError::Cancelled.into());
-        }
         let c = &self.config;
         info!(transfer_mode = ?c.transfer_mode, "Sync transfer mode selected");
         if c.packaged && c.transfer_mode != TransferMode::Direct {
@@ -45,7 +41,7 @@ impl SyncOrchestrator {
                 "Packaged sync supports Direct only; generated archives do not support --resume".into(),
             ));
         }
-        let prepare = async {
+        let (observation_plan, request, root_source, root_destination) = {
             let destination =
                 Arc::new(create_storage_for_role(&c.dest_path, None, true, StorageRole::Destination).await?);
             let source = Arc::new(create_storage_for_role(&c.src_path, None, false, StorageRole::Source).await?);
@@ -72,12 +68,7 @@ impl SyncOrchestrator {
                 consumers.copy_attempt_id().await?,
             )
             .await?;
-            Ok::<_, AppError>((Some(plan), request, source, destination))
-        };
-        let (observation_plan, request, root_source, root_destination) = select! {
-            biased;
-            () = requested.cancelled() => return Err(StorageError::Cancelled.into()),
-            prepared = prepare => prepared?,
+            (Some(plan), request, source, destination)
         };
 
         // 模式选择与代次准备共用独占权，避免读取旧策略后被另一执行切换代次。
@@ -95,19 +86,14 @@ impl SyncOrchestrator {
         }
         // database.enabled=true 时必须成功构造；false 时忽略错误（未启用），走文件系统兜底
         let db_instance = if app_config.database.enabled {
-            Some(select! {
-                biased;
-                () = requested.cancelled() => return Err(StorageError::Cancelled.into()),
-                result = ClickHouseDatabase::connect(&app_config.database.clickhouse, &c.job_id) => result?,
-            })
+            Some(ClickHouseDatabase::connect(&app_config.database.clickhouse, &c.job_id).await?)
         } else {
             None
         };
-        let cancel = requested.child_token();
         let mut pipeline_database = db_instance.clone();
         let execution = pipeline_database
             .as_mut()
-            .map(|database| CopyDatabaseExecution::prepare(database, cancel.clone()))
+            .map(|database| CopyDatabaseExecution::prepare(database, CancellationToken::new()))
             .transpose()?;
         consumers.set_copy_database_execution(execution.clone())?;
         let root_metadata = CopyRootMetadata::new(
@@ -123,7 +109,10 @@ impl SyncOrchestrator {
                 recovery_window: Duration::from_secs(app_config.scan.recovery_window_secs),
                 retry_interval: Duration::from_millis(100),
             },
-            cancel,
+            execution
+                .as_ref()
+                .map(|execution| execution.token().clone())
+                .unwrap_or_default(),
             !c.source_cleanup.retains_source(),
         );
         // 任务边界堆存 future，避免编排状态机与数据库恢复层的 poll 栈叠加。
@@ -145,7 +134,11 @@ impl SyncOrchestrator {
             if let Some(outcome) = database.copy_generation_commit_result().await {
                 consumers.set_generation_commit_result(outcome).await;
             }
-            let phase = copy_phase(&result, requested);
+            let phase = if result.is_ok() {
+                CopyGenerationPhase::Completed
+            } else {
+                CopyGenerationPhase::Failed
+            };
             let finalization = match root_metadata.snapshot() {
                 Ok(snapshot) => database.finish_copy_generation(phase, snapshot).await,
                 Err(error) => {

@@ -60,7 +60,7 @@ class Relay(http.server.BaseHTTPRequestHandler):
         write = "INSERT INTO STATE (JOB_ID,GENERATION,EPOCH,VER)" in query or (
             "INSERT INTO STATE_SCAN_RESULT " in query and "SCAN_EPOCH" in query
         )
-        if "LOG_COMMENT=TERRASYNC-SCAN-" in query and "SELECT 1" in query:
+        if "LOG_COMMENT=DEEPSYNC-SCAN-" in query and "SELECT 1" in query:
             if fault.mode == "preflight":
                 self.send_error(403, "owned fixture rejects the initial scanner ping")
                 return
