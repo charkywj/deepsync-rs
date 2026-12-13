@@ -28,6 +28,7 @@ use crate::{
     sender::copy_queue::CopyCommand,
     source_cleanup::{ReadyFileCleanup, can_stream_files},
     storage_factory::StorageContext,
+    task_stream::combine_copy_results,
 };
 
 pub(crate) struct LocalCopyReceiver {
@@ -118,7 +119,17 @@ impl LocalCopyReceiver {
                     let completion = executor.execute(LocalCopyWork { entry, control: None }).await;
                     if let Err(error) = executor.publish(completion).await {
                         if !error.is_reported_copy_failure() {
-                            return Err(error);
+                            let previous = failure.map_or(Ok(()), Err);
+                            if executor
+                                .config
+                                .cancel
+                                .as_ref()
+                                .is_some_and(CancellationToken::is_cancelled)
+                                && error.is_copy_cancellation()
+                            {
+                                return previous.and(Err(error));
+                            }
+                            return combine_copy_results([previous, Err(error)]);
                         }
                         failure.get_or_insert(error);
                     }
@@ -344,7 +355,12 @@ impl LocalCopyExecutor {
                 }
                 Ok(())
             }
-            Err(error) if error.is_copy_cancellation() => Err(error),
+            Err(error)
+                if self.config.cancel.as_ref().is_some_and(CancellationToken::is_cancelled)
+                    && error.is_copy_cancellation() =>
+            {
+                Err(error)
+            }
             Err(error) => {
                 error!(
                     "Receiver {}: CopyEntry failed {:?}: {}",

@@ -124,8 +124,20 @@ pub(super) async fn spawn_handlers(
                         None => rx.next().await,
                     };
                     let Some(message) = next else { break };
-                    if history.process(&message).await? {
-                        continue;
+                    match history.process(&message).await {
+                        Ok(true) => continue,
+                        Ok(false) => {}
+                        Err(error) => {
+                            let previous = failure.map_or(Ok(()), Err);
+                            return if resume_opts.cancel.as_ref().is_some_and(|cancel| cancel.is_cancelled())
+                                && error.is_copy_cancellation()
+                            {
+                                rx.close();
+                                previous.and(Err(error))
+                            } else {
+                                combine_copy_results([previous, Err(error)])
+                            };
+                        }
                     }
                     let selected = match &message {
                         StorageEntryMessage::New(item) | StorageEntryMessage::Changed { entry: item, .. } => {
@@ -155,13 +167,16 @@ pub(super) async fn spawn_handlers(
                             .await
                             {
                                 Ok(()) => bc.broadcast(message.clone()).await?,
-                                Err(error) if error.is_copy_cancellation() => {
+                                Err(error)
+                                    if resume_opts.cancel.as_ref().is_some_and(|cancel| cancel.is_cancelled())
+                                        && error.is_copy_cancellation() =>
+                                {
                                     rx.close();
                                     return combine_copy_results([
                                         failure.map_or(Ok(()), Err),
                                         history.reported_failure(),
-                                        Err(error),
-                                    ]);
+                                    ])
+                                    .and(Err(error));
                                 }
                                 Err(e) => {
                                     error!(
@@ -222,13 +237,16 @@ pub(super) async fn spawn_handlers(
                             };
                             match result {
                                 Ok(()) => bc.broadcast(message.clone()).await?,
-                                Err(error) if error.is_copy_cancellation() => {
+                                Err(error)
+                                    if resume_opts.cancel.as_ref().is_some_and(|cancel| cancel.is_cancelled())
+                                        && error.is_copy_cancellation() =>
+                                {
                                     rx.close();
                                     return combine_copy_results([
                                         failure.map_or(Ok(()), Err),
                                         history.reported_failure(),
-                                        Err(error),
-                                    ]);
+                                    ])
+                                    .and(Err(error));
                                 }
                                 Err(e) => {
                                     error!(

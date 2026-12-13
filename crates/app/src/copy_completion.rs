@@ -239,7 +239,7 @@ impl DirectoryUpdates {
                 self.progress.bar.increment_dir_count();
             }
             Ok(DirectoryUpdate::NotStarted) => {}
-            Err(error) if error.is_copy_cancellation() => {}
+            Err(error) if self.cancel.is_cancelled() && error.is_copy_cancellation() => {}
             Err(error) => {
                 // 所有最终失败逐项交付；返回值仍保留首个有类型原因，不累计整轮明细。
                 if let (Some(statistics), Some(entry)) = (&self.statistics, entry) {
