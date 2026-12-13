@@ -43,6 +43,10 @@ struct Fixture {
 
 impl Fixture {
     async fn new(cluster: bool) -> Result<Self> {
+        Self::with_read_timeout(cluster, 1).await
+    }
+
+    async fn with_read_timeout(cluster: bool, read_timeout: u32) -> Result<Self> {
         let dsn = std::env::var("LAB_COPY_GENERATION_DSN")
             .map_err(|_| DatabaseError::ConfigError("LAB_COPY_GENERATION_DSN must select an isolated server".into()))?;
         let control = std::env::var("LAB_COPY_GENERATION_CONTROL").map_err(|_| {
@@ -60,7 +64,7 @@ impl Fixture {
             username: "default".into(),
             password: None,
             dial_timeout: 1,
-            read_timeout: 1,
+            read_timeout,
         };
         let admin = base_client(&config)?;
         config.database = format!("ts_copy_generations_{}", Uuid::new_v4().simple());
@@ -1129,7 +1133,8 @@ async fn successful_rounds_advance_once_while_reusing_bindings(fixture: &Fixture
 #[ignore = "requires owned ClickHouse pair and fault proxy from run-notification-archive-local.py --rename-generations"]
 async fn real_rename_after_failed_comparison_of_the_same_item() -> Result<()> {
     for cluster in [false, true] {
-        let fixture = Fixture::new(cluster).await?;
+        // 该用例注入立即断连，正常的复制目录同步 mutation 使用常规读超时。
+        let fixture = Fixture::with_read_timeout(cluster, 10).await?;
         let result: Result<()> = async {
             archived_incremental_changes_are_scoped_and_paginated(&fixture).await?;
             for directory in [false, true] {
