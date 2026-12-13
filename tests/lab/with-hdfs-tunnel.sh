@@ -74,14 +74,15 @@ for file in "$ci_dir/tunnel_key" "$ci_dir/known_hosts" "$ci_dir/client.keytab" "
 done
 [[ $# -gt 0 ]] || { echo 'HDFS tunnel requires a command' >&2; exit 2; }
 # The shared runner allows other OS users. Refuse to expose the forwarded ports
-# unless the root-owned, narrow output rules are still installed. Jobs running
-# as github-runner already share the same runner credentials and trust boundary.
-[[ "$(id -u)" == 1000 ]] || { echo 'HDFS tunnel requires the CI uid 1000' >&2; exit 2; }
+# unless the root-owned, narrow output rules are still installed for this uid.
+# Jobs running as github-runner already share the same runner credentials and
+# trust boundary.
+ci_uid="$(id -u)"
 rules="$(sudo -n /usr/sbin/nft list table inet terrasync_hdfs)" || {
   echo 'HDFS tunnel firewall cannot be verified' >&2; exit 2;
 }
 normalized_rules="$(printf '%s' "$rules" | python3 -c 'import sys; print(" ".join(sys.stdin.read().split()))')"
-expected_rules='table inet terrasync_hdfs { chain output { type filter hook output priority filter; policy accept; ip daddr { 127.0.0.160, 127.0.0.162 } tcp dport 8020 meta skuid != 1000 reject with icmp port-unreachable ip daddr { 127.0.0.161, 127.0.0.163, 127.0.0.164 } tcp dport 9866 meta skuid != 1000 reject with icmp port-unreachable ip daddr 127.0.0.164 tcp dport 10088 meta skuid != 1000 reject with icmp port-unreachable } }'
+expected_rules="table inet terrasync_hdfs { chain output { type filter hook output priority filter; policy accept; ip daddr { 127.0.0.160, 127.0.0.162 } tcp dport 8020 meta skuid != $ci_uid reject with icmp port-unreachable ip daddr { 127.0.0.161, 127.0.0.163, 127.0.0.164 } tcp dport 9866 meta skuid != $ci_uid reject with icmp port-unreachable ip daddr 127.0.0.164 tcp dport 10088 meta skuid != $ci_uid reject with icmp port-unreachable } }"
 [[ "$normalized_rules" == "$expected_rules" ]] || { echo 'HDFS tunnel firewall configuration differs from the approved rules' >&2; exit 2; }
 if [[ "$managed" == false ]]; then
   runtime="$(mktemp -d "${RUNNER_TEMP:-/tmp}/terrasync-hdfs-tunnel.XXXXXXXX")"
