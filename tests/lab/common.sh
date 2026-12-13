@@ -30,8 +30,8 @@ LAB_HDFS_KEYTAB="${LAB_HDFS_KEYTAB:-}"
 LAB_CLICKHOUSE_DSN="${LAB_CLICKHOUSE_DSN:-http://10.131.9.11:8123}"
 LAB_CLICKHOUSE_USER="${LAB_CLICKHOUSE_USER:-default}"
 LAB_CLICKHOUSE_PASSWORD="${LAB_CLICKHOUSE_PASSWORD:-}"
-LAB_FIXTURE_UID="${LAB_FIXTURE_UID:-1000}"
-LAB_FIXTURE_GID="${LAB_FIXTURE_GID:-1000}"
+LAB_FIXTURE_UID="${LAB_FIXTURE_UID:-$(id -u)}"
+LAB_FIXTURE_GID="${LAB_FIXTURE_GID:-$(id -g)}"
 
 # AWS SDK/urllib3 proxy bypass matching is host based and does not consistently
 # honor the runner's CIDR entries. Keep all lab control/data traffic direct,
