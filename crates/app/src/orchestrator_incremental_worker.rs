@@ -20,6 +20,7 @@ use task_model::{
     ChangeKind, EntryChange, ErrorEvent, ObservedEntryExt, StorageEntryMessage, TargetRetention, TargetRetentionReason,
 };
 use tokio::{sync::Semaphore, task::JoinHandle};
+use tokio_util::sync::CancellationToken;
 use tracing::{Instrument, error, info, info_span};
 
 #[cfg(test)]
@@ -129,7 +130,7 @@ pub(super) async fn spawn_handlers(
                         Ok(false) => {}
                         Err(error) => {
                             let previous = failure.map_or(Ok(()), Err);
-                            return if resume_opts.cancel.as_ref().is_some_and(|cancel| cancel.is_cancelled())
+                            return if resume_opts.cancel.as_ref().is_some_and(CancellationToken::is_cancelled)
                                 && error.is_copy_cancellation()
                             {
                                 rx.close();
@@ -168,7 +169,7 @@ pub(super) async fn spawn_handlers(
                             {
                                 Ok(()) => bc.broadcast(message.clone()).await?,
                                 Err(error)
-                                    if resume_opts.cancel.as_ref().is_some_and(|cancel| cancel.is_cancelled())
+                                    if resume_opts.cancel.as_ref().is_some_and(CancellationToken::is_cancelled)
                                         && error.is_copy_cancellation() =>
                                 {
                                     rx.close();
@@ -238,7 +239,7 @@ pub(super) async fn spawn_handlers(
                             match result {
                                 Ok(()) => bc.broadcast(message.clone()).await?,
                                 Err(error)
-                                    if resume_opts.cancel.as_ref().is_some_and(|cancel| cancel.is_cancelled())
+                                    if resume_opts.cancel.as_ref().is_some_and(CancellationToken::is_cancelled)
                                         && error.is_copy_cancellation() =>
                                 {
                                     rx.close();
