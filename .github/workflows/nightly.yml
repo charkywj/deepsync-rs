@@ -54,6 +54,18 @@ jobs:
           if [[ -f "$HOME/.cargo/config.toml" ]]; then
             install -m 600 "$HOME/.cargo/config.toml" "$build_root/cargo/config.toml"
           fi
+          if ! grep -q '^\[source.crates-io\]' "$build_root/cargo/config.toml" 2>/dev/null; then
+            cat >> "$build_root/cargo/config.toml" <<'CFG'
+[source.crates-io]
+replace-with = "rsproxy-sparse"
+
+[source.rsproxy-sparse]
+registry = "sparse+https://rsproxy.cn/index/"
+CFG
+          fi
+          if [[ -d "$HOME/.cargo/git" ]]; then
+            cp -a "$HOME/.cargo/git" "$build_root/cargo/git"
+          fi
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           {
             echo "CARGO_HOME=$build_root/cargo"
