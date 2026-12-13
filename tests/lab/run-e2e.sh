@@ -280,6 +280,40 @@ rename_events="$(clickhouse_query "SELECT relative_path,operation_type,comment F
 }
 echo "NFS 4.1 incremental scan rename detection verified"
 
+# 通过独立 sync 作业验证 NFS 的稳定身份经由完整迁移入口转成目标 rename。
+copy_rename_case="incremental-copy-rename-nfs41"
+copy_rename_job="lab_incremental_copy_rename_nfs41"
+put_fixture source nfs41 "$copy_rename_case" renamed-from.txt "$rename_fixture"
+prepare_storage_root destination local "$copy_rename_case"
+copy_rename_source="$(storage_url source nfs41 "$copy_rename_case")"
+copy_rename_target="$(storage_url destination local "$copy_rename_case")"
+run_deepsync sync --id "$copy_rename_job" "$copy_rename_source" "$copy_rename_target"
+copy_rename_before="$(stat -c '%i:%a' "$copy_rename_target/renamed-from.txt")"
+ssh_lab_root "$LAB_SOURCE_MGMT" \
+  "mv '$LAB_NFS41_EXPORT/ci/$run_id/$copy_rename_case/source/renamed-from.txt' '$LAB_NFS41_EXPORT/ci/$run_id/$copy_rename_case/source/renamed-to.txt'"
+run_deepsync sync --id "$copy_rename_job" "$copy_rename_source" "$copy_rename_target"
+[[ ! -e "$copy_rename_target/renamed-from.txt" ]]
+[[ "$(stat -c '%i:%a' "$copy_rename_target/renamed-to.txt")" == "$copy_rename_before" ]]
+cmp "$rename_fixture" "$copy_rename_target/renamed-to.txt"
+copy_rename_execution="$(clickhouse_query "
+SELECT copy_execution_id FROM $database_name.state_$copy_rename_job FINAL WHERE baseline_committed FORMAT TSVRaw")"
+copy_rename_events="$(run_deepsync copy-changes "$copy_rename_job" "$copy_rename_execution")"
+[[ "$copy_rename_events" == *'rename 1 target=completed'* &&
+   "$copy_rename_events" == *'rename "renamed-from.txt" -> "renamed-to.txt" target=completed'* ]] || {
+  printf 'NFS 4.1 incremental migration emitted unexpected events:\n%s\n' "$copy_rename_events" >&2
+  exit 1
+}
+echo "NFS 4.1 incremental migration rename and target identity verified"
+if [[ -n "${LAB_NFS_RENAME_EVIDENCE:-}" ]]; then
+  {
+    git -C "$repo_root" rev-parse HEAD
+    sha256sum "$binary"
+    printf 'Scan archive: %s\n' "$rename_events"
+    printf '%s\n' "$copy_rename_events"
+    printf 'Target inode, mode and bytes verified\n'
+  } > "$LAB_NFS_RENAME_EVIDENCE"
+fi
+
 # Preserve the former local-filter scenario.
 case_id="local-filter"
 mkdir -p "$lab_root/$case_id/source" "$lab_root/$case_id/destination"
