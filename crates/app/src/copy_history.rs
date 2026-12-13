@@ -230,7 +230,7 @@ impl HistoryCopyWorker {
                     .options
                     .cancel
                     .as_ref()
-                    .is_some_and(|cancel| cancel.is_cancelled())
+                    .is_some_and(tokio_util::sync::CancellationToken::is_cancelled)
                     && error.is_copy_cancellation() =>
             {
                 return self.reported_failure().and(Err(error));
