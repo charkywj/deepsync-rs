@@ -306,7 +306,7 @@ impl SyncOrchestrator {
         {
             consumers.record_migration_error(error).await;
         }
-        if cancel.is_cancelled() {
+        if phase == CopyGenerationPhase::Cancelled {
             consumers.end_cancelled_lifecycle().await;
         } else {
             consumers.end_lifecycle().await;
