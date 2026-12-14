@@ -7,7 +7,7 @@ use db::catalogue::CopyCatalogueEntry;
 
 use super::{SourceCleanupCheck, content, verification};
 use crate::error::{AppError, CopyStep, Result, StorageError};
-use crate::file_copy::metadata::source_cleanup_metadata_plan;
+use crate::file_copy::metadata::captured_metadata_plan;
 use crate::storage_factory::StorageContext;
 
 #[derive(Default)]
@@ -222,7 +222,7 @@ async fn verify_target(
         })?;
     let target_version = SourceVersion::Id(version.into());
     let marker = view.version().is_some_and(VersionRecord::is_delete_marker);
-    let mut descriptor = source_cleanup_metadata_plan(target.storage(), view)?
+    let mut descriptor = captured_metadata_plan(target.storage(), view)?
         .verify_published(
             target.storage(),
             view.entry.path(),

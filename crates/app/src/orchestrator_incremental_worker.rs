@@ -20,7 +20,6 @@ use task_model::{
     ChangeKind, EntryChange, ErrorEvent, ObservedEntryExt, StorageEntryMessage, TargetRetention, TargetRetentionReason,
 };
 use tokio::{sync::Semaphore, task::JoinHandle};
-use tokio_util::sync::CancellationToken;
 use tracing::{Instrument, error, info, info_span};
 
 #[cfg(test)]
@@ -116,7 +115,7 @@ pub(super) async fn spawn_handlers(
                             () = cancel.cancelled() => {
                                 // 释放派发端背压；未开始的排队条目不生成复制失败。
                                 rx.close();
-                                let history_result = history.reported_failure();
+                                let history_result = history.finish().await;
                                 return combine_copy_results([failure.map_or(Ok(()), Err), history_result])
                                     .and(Err(StorageError::Cancelled.into()));
                             }
@@ -125,20 +124,8 @@ pub(super) async fn spawn_handlers(
                         None => rx.next().await,
                     };
                     let Some(message) = next else { break };
-                    match history.process(&message).await {
-                        Ok(true) => continue,
-                        Ok(false) => {}
-                        Err(error) => {
-                            let previous = failure.map_or(Ok(()), Err);
-                            return if resume_opts.cancel.as_ref().is_some_and(CancellationToken::is_cancelled)
-                                && error.is_copy_cancellation()
-                            {
-                                rx.close();
-                                previous.and(Err(error))
-                            } else {
-                                combine_copy_results([previous, Err(error)])
-                            };
-                        }
+                    if history.process(&message).await? {
+                        continue;
                     }
                     let selected = match &message {
                         StorageEntryMessage::New(item) | StorageEntryMessage::Changed { entry: item, .. } => {
@@ -168,17 +155,6 @@ pub(super) async fn spawn_handlers(
                             .await
                             {
                                 Ok(()) => bc.broadcast(message.clone()).await?,
-                                Err(error)
-                                    if resume_opts.cancel.as_ref().is_some_and(CancellationToken::is_cancelled)
-                                        && error.is_copy_cancellation() =>
-                                {
-                                    rx.close();
-                                    return combine_copy_results([
-                                        failure.map_or(Ok(()), Err),
-                                        history.reported_failure(),
-                                    ])
-                                    .and(Err(error));
-                                }
                                 Err(e) => {
                                     error!(
                                         "Handler {}: Failed to process new entry {:?}: {}",
@@ -238,17 +214,6 @@ pub(super) async fn spawn_handlers(
                             };
                             match result {
                                 Ok(()) => bc.broadcast(message.clone()).await?,
-                                Err(error)
-                                    if resume_opts.cancel.as_ref().is_some_and(CancellationToken::is_cancelled)
-                                        && error.is_copy_cancellation() =>
-                                {
-                                    rx.close();
-                                    return combine_copy_results([
-                                        failure.map_or(Ok(()), Err),
-                                        history.reported_failure(),
-                                    ])
-                                    .and(Err(error));
-                                }
                                 Err(e) => {
                                     error!(
                                         "Handler {}: Failed to process changed entry {:?} (kind={}): {}",

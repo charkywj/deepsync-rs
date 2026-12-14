@@ -1,4 +1,4 @@
-use std::{error::Error, iter};
+use std::iter;
 
 use data_mover::error::StorageError as NativeStorageError;
 use data_mover::integrity::IntegritySide as NativeIntegritySide;
@@ -14,7 +14,7 @@ use crate::integrity_check::{MismatchDataField, MismatchMetaField};
 use data_mover::traversal::RemoteScanFailure;
 use data_mover::{
     metadata::{ApplicationFailureKind, MetadataApplicationFailure, MetadataPlanError},
-    model::{BackendKind, EntryOperationFailure, FailureClass, ModelValueError, StoragePath, Transience},
+    model::{BackendKind, EntryOperationFailure, FailureClass, ModelValueError, StoragePath},
     probes::ProbeFailure,
     storage::{
         BackendConnectError, CapabilityUnavailable, CreateDirectoryAllFailure, DeleteTreeTerminalFailure,
@@ -211,56 +211,29 @@ impl StorageError {
             || matches!(self, Self::Role(StorageRoleFailure::Entry(error)) if error.class() == FailureClass::NotFound)
     }
     pub fn is_cancelled(&self) -> bool {
-        match self {
-            Self::Cancelled
-            | Self::MetadataVerification(MetadataVerificationError::Cancelled)
-            | Self::NamespaceRead(NamespaceReadFailure::Cancelled { .. }) => true,
-            Self::MetadataApplication(error) => metadata_cancelled(error),
-            Self::Role(source)
-            | Self::SourceCleanupContentUnverified { source, .. }
-            | Self::TargetPersistenceUnconfirmed { source, .. } => role_cancelled(source),
-            Self::SourcePurgeRefused { source, .. } => iter::once(source.source.as_ref())
-                .chain(source.additional.iter().map(|(_, cause)| cause))
-                .all(role_cancelled),
-            Self::PublishedDataMetadata { source, .. } | Self::HistoryCleanupVerification { source, .. } => {
-                source.is_cancelled()
-            }
-            Self::TransferAndMetadata { data, metadata } => data.is_cancelled() && metadata.is_cancelled(),
-            Self::Transfer(failure) => {
-                // 丢失发布确认或有独立清理／属性失败时保留真实错误。
-                !failure.has_pending_cleanup()
-                    && failure.cleanup_failure().is_none()
-                    && failure.metadata_refusal().is_none()
-                    && match failure
-                        .source()
-                        .and_then(|source| source.downcast_ref::<StorageRoleFailure>())
-                    {
-                        Some(source) => {
-                            role_cancelled(source) && failure.metadata_failure().is_none_or(metadata_cancelled)
-                        }
-                        None => failure.metadata_failure().is_some_and(metadata_cancelled),
-                    }
-            }
-            Self::DirectPatch(error) => error.is_cancelled(),
-            _ => false,
-        }
+        matches!(
+            self,
+            Self::Cancelled | Self::MetadataVerification(MetadataVerificationError::Cancelled)
+        ) || matches!(self, Self::MetadataApplication(error) if error.kind() == ApplicationFailureKind::Cancelled)
+            || matches!(self, Self::NamespaceRead(NamespaceReadFailure::Cancelled { .. }))
+            || matches!(self,
+                Self::Role(StorageRoleFailure::Entry(error))
+                | Self::TargetPersistenceUnconfirmed { source: StorageRoleFailure::Entry(error), .. }
+                | Self::SourceCleanupContentUnverified { source: StorageRoleFailure::Entry(error), .. }
+                if error.class() == FailureClass::Cancelled)
+            || matches!(self,
+                Self::SourceCleanupContentUnverified { source: StorageRoleFailure::Session(error), .. }
+                if error.class() == FailureClass::Cancelled)
+            || matches!(self, Self::SourcePurgeRefused { source, .. } if
+            iter::once(source.source.as_ref()).chain(source.additional.iter().map(|(_, cause)| cause))
+            .any(|cause| match cause {
+                StorageRoleFailure::Entry(cause) => cause.class() == FailureClass::Cancelled,
+                StorageRoleFailure::Session(cause) => cause.class() == FailureClass::Cancelled,
+            }))
+            || matches!(self, Self::HistoryCleanupVerification { source, .. } if source.is_cancelled())
+            || matches!(self, Self::DirectPatch(error) if error.is_cancelled())
     }
 }
-
-fn metadata_cancelled(error: &MetadataApplicationFailure) -> bool {
-    error.failures().iter().all(|failure| {
-        failure.kind() == ApplicationFailureKind::Cancelled && failure.storage_error().is_none_or(role_cancelled)
-    })
-}
-
-fn role_cancelled(error: &StorageRoleFailure) -> bool {
-    let (class, transience) = match error {
-        StorageRoleFailure::Entry(error) => (error.class(), error.transience()),
-        StorageRoleFailure::Session(error) => (error.class(), error.transience()),
-    };
-    class == FailureClass::Cancelled && transience != Transience::Unknown
-}
-
 impl From<TransferFailure> for StorageError {
     fn from(value: TransferFailure) -> Self {
         Self::Transfer(Box::new(value))

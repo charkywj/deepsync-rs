@@ -224,17 +224,6 @@ impl HistoryCopyWorker {
                 state.change = Some(merge_change(state.change, change));
             }
             Ok(()) => {}
-            Err(error)
-                if self
-                    .context
-                    .options
-                    .cancel
-                    .as_ref()
-                    .is_some_and(tokio_util::sync::CancellationToken::is_cancelled)
-                    && error.is_copy_cancellation() =>
-            {
-                return self.reported_failure().and(Err(error));
-            }
             Err(error) if error.stops_event_pipeline() => return Err(error),
             Err(error) => {
                 let context = error.storage_error().map_or_else(
@@ -356,11 +345,7 @@ impl HistoryCopyWorker {
             self.failure.get_or_insert(error);
             self.data_failed = true;
         }
-        self.reported_failure()
-    }
-
-    pub(crate) fn reported_failure(&mut self) -> Result<()> {
-        match self.failure.take() {
+        match self.failure {
             Some(source) => Err(AppError::ReportedCopyFailure {
                 source: Box::new(source),
                 data_failed: self.data_failed,

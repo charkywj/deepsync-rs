@@ -19,7 +19,6 @@ use crate::consumer::{TaskStatistics, stats::DirectoryMetadataProgressBar};
 use crate::copy_execution::CopyDatabaseExecution;
 use crate::copy_root::CopyRootMetadata;
 use crate::error::{AppError, Result};
-use crate::task_stream::combine_copy_results;
 
 const DIRECTORY_CONCURRENCY: usize = 32;
 
@@ -108,14 +107,15 @@ async fn apply_directories(
         .as_ref()
         .map(|execution| execution.token().clone())
         .unwrap_or_default();
-    let query = AbortOnDropHandle::new(query);
+    let mut query = AbortOnDropHandle::new(query);
     let mut updates = DirectoryUpdates::new(destination, statistics, cancel.clone());
     let mut depth = None;
     loop {
         let completion = tokio::select! {
             biased;
             () = cancel.cancelled() => {
-                // 保持接收端直到发出的只读查询确认退出，避免丢失响应中的故障。
+                receiver.close();
+                query.abort();
                 break;
             }
             completion = receiver.recv() => match completion {
@@ -133,17 +133,24 @@ async fn apply_directories(
         updates.push(entry).await;
     }
     updates.drain().await;
-    // 查询返回前排空有限队列。取消后的记录不触发元数据写入。
-    while receiver.recv().await.is_some() {}
-    let query_result = query.await.map_err(AppError::from).and_then(|result| result);
-    let result = combine_copy_results([updates.finish(), query_result]);
+    let query_result = tokio::select! {
+        biased;
+        () = cancel.cancelled() => {
+            query.abort();
+            match query.await {
+                Err(error) if error.is_cancelled() => Ok(Ok(())),
+                result => result,
+            }
+        }
+        result = &mut query => result,
+    };
+    query_result.map_err(AppError::from)??;
     if let Some(execution) = &execution
         && cancel.is_cancelled()
-        && result.is_ok()
     {
         return Err(execution.stopped_error());
     }
-    result
+    updates.finish()
 }
 
 enum DirectoryUpdate {
@@ -239,7 +246,6 @@ impl DirectoryUpdates {
                 self.progress.bar.increment_dir_count();
             }
             Ok(DirectoryUpdate::NotStarted) => {}
-            Err(error) if self.cancel.is_cancelled() && error.is_copy_cancellation() => {}
             Err(error) => {
                 // 所有最终失败逐项交付；返回值仍保留首个有类型原因，不累计整轮明细。
                 if let (Some(statistics), Some(entry)) = (&self.statistics, entry) {

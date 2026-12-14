@@ -16,7 +16,7 @@ use tracing::error;
 
 use super::SyncOrchestrator;
 use crate::broadcast::BroadcastForwarder;
-use crate::error::{AppError, Result};
+use crate::error::{AppError, Result, StorageError};
 use crate::file_copy::local::CommitRecorder;
 use crate::file_copy::{CopyOptions, HdfsCopyContext, copy_file};
 use crate::file_copy::{metadata as copy_metadata, namespace as copy_namespace};
@@ -24,7 +24,6 @@ use crate::rename::{RenameOptions, RenameOutcome, rename_or_copy};
 use crate::storage_factory::StorageContext;
 use crate::sync::{ResumeOpts, process_entry};
 use crate::target_absence::{SourceAbsenceCheck, preserve};
-use crate::task_stream::combine_copy_results;
 
 async fn publish_target_deletion(
     broadcaster: &BroadcastForwarder<StorageEntryMessage>, entry: &Arc<ObservedEntry>, source: SourcePresence,
@@ -77,7 +76,7 @@ async fn reconcile_target_deletion(
     let source_presence = match source_absence.confirm(source, entry, events).await {
         Ok(presence) => presence,
         Err(error) => {
-            if !source_absence.cancellation().is_cancelled() || !error.is_copy_cancellation() {
+            if !source_absence.cancellation().is_cancelled() {
                 let _ = publish_target_deletion(
                     events,
                     entry,
@@ -366,10 +365,6 @@ impl SyncOrchestrator {
                                         Ok(())
                                     };
                                     if let Err(error) = result {
-                                        if source_absence.cancellation().is_cancelled() && error.is_copy_cancellation()
-                                        {
-                                            return Err(error);
-                                        }
                                         broadcaster
                                             .broadcast(StorageEntryMessage::CopyRenameFailed {
                                                 from: from_arc,
@@ -403,7 +398,9 @@ impl SyncOrchestrator {
                                 }
                             }
                             Err(e) => {
-                                if source_absence.cancellation().is_cancelled() && e.is_copy_cancellation() {
+                                if source_absence.cancellation().is_cancelled()
+                                    && e.storage_error().is_some_and(StorageError::is_cancelled)
+                                {
                                     return Err(e);
                                 }
                                 error!(
@@ -439,12 +436,10 @@ impl SyncOrchestrator {
                 .map_err(AppError::from)
         }
         .await;
-        let previous = failure.map_or(Ok(()), Err);
         match processing {
-            Err(error) if source_absence.cancellation().is_cancelled() && error.is_copy_cancellation() => {
-                previous.and(Err(error))
-            }
-            result => combine_copy_results([previous, result]),
+            Err(error) if source_absence.cancellation().is_cancelled() => Err(failure.unwrap_or(error)),
+            Err(error) => Err(error),
+            Ok(()) => failure.map_or(Ok(()), Err),
         }
     }
 }

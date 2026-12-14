@@ -12,7 +12,7 @@ use task_model::ObservedEntryExt;
 
 // 外部 crate
 use crate::storage_factory::StorageContext;
-use crate::task_stream::{AsyncReceiver, combine_copy_results};
+use crate::task_stream::AsyncReceiver;
 use data_mover::model::ObservedEntry;
 use data_mover::qos::QosManager;
 use task_model::StorageEntryMessage;
@@ -86,11 +86,7 @@ pub(crate) async fn sender_worker(
         let next = match copy_config.cancel.as_ref() {
             Some(cancel) => tokio::select! {
                 biased;
-                () = cancel.cancelled() => {
-                    walkdir_iter.close();
-                    return combine_copy_results([failure.map_or(Ok(()), Err), history.reported_failure()])
-                        .and(Err(StorageError::Cancelled.into()));
-                }
+                () = cancel.cancelled() => return Err(StorageError::Cancelled.into()),
                 message = walkdir_iter.next() => message,
             },
             None => walkdir_iter.next().await,
@@ -113,17 +109,7 @@ pub(crate) async fn sender_worker(
                     );
                     let result = history.copy_segment(&entry).await;
                     active_entry_counter.fetch_sub(1, Ordering::Relaxed);
-                    if let Err(error) = result {
-                        let previous = failure.map_or(Ok(()), Err);
-                        return if copy_config.cancel.as_ref().is_some_and(CancellationToken::is_cancelled)
-                            && error.is_copy_cancellation()
-                        {
-                            walkdir_iter.close();
-                            previous.and(Err(error))
-                        } else {
-                            combine_copy_results([previous, Err(error)])
-                        };
-                    }
+                    result?;
                     continue;
                 }
                 if skip_unrepresentable(&entry, &dest_storage, broadcaster).await? {
@@ -145,13 +131,6 @@ pub(crate) async fn sender_worker(
                 let result = send_entry(worker_id, &transport, &entry, copy_config.cancel.as_ref()).await;
                 active_entry_counter.fetch_sub(1, Ordering::Relaxed);
                 if let Err(error) = result {
-                    if copy_config.cancel.as_ref().is_some_and(CancellationToken::is_cancelled)
-                        && error.is_copy_cancellation()
-                    {
-                        walkdir_iter.close();
-                        return combine_copy_results([failure.map_or(Ok(()), Err), history.reported_failure()])
-                            .and(Err(error));
-                    }
                     if error.stops_event_pipeline() {
                         return Err(error);
                     }
