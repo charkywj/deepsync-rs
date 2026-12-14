@@ -15,12 +15,10 @@ LAB_NFS40_DATA="${LAB_NFS40_DATA:-10.131.7.201}"
 LAB_NFS40_EXPORT="${LAB_NFS40_EXPORT:-/jay_nfs}"
 LAB_NFS41_EXPORT="${LAB_NFS41_EXPORT:-/srv/nfs/v4}"
 LAB_S3_BUCKET="${LAB_S3_BUCKET:-terrasync-ci}"
-# CIFS is served by the DXN CTDB VIPs. Use with-cifs-tunnel.sh while the
-# runner has no direct route to 10.30.3.0/24.
-LAB_CIFS_SOURCE_DATA="${LAB_CIFS_SOURCE_DATA:-10.30.3.151}"
-LAB_CIFS_DEST_DATA="${LAB_CIFS_DEST_DATA:-10.30.3.152}"
-LAB_CIFS_SHARE="${LAB_CIFS_SHARE:-backup-data}"
-LAB_CIFS_WRITABLE_ROOT="${LAB_CIFS_WRITABLE_ROOT:-ci/deepsync-data-mover}"
+LAB_CIFS_SOURCE_DATA="${LAB_CIFS_SOURCE_DATA:-10.128.61.200}"
+LAB_CIFS_DEST_DATA="${LAB_CIFS_DEST_DATA:-10.128.61.201}"
+LAB_CIFS_SHARE="${LAB_CIFS_SHARE:-ontap_lisaauto_cifs}"
+LAB_CIFS_WRITABLE_ROOT="${LAB_CIFS_WRITABLE_ROOT:-ci/terrasync-data-mover}"
 LAB_DXN_S3_ENDPOINT="${LAB_DXN_S3_ENDPOINT:-http://10.131.7.201:8184}"
 LAB_DXN_S3_BUCKET="${LAB_DXN_S3_BUCKET:-test-agent-s3-bucket-202608301331}"
 LAB_HDFS_LOCATION="${LAB_HDFS_LOCATION:-hdfs://hdfs%2Fterrasync-runner%40HDFS.LOCAL@hdfs-ha/}"
@@ -30,8 +28,8 @@ LAB_HDFS_KEYTAB="${LAB_HDFS_KEYTAB:-}"
 LAB_CLICKHOUSE_DSN="${LAB_CLICKHOUSE_DSN:-http://10.131.9.11:8123}"
 LAB_CLICKHOUSE_USER="${LAB_CLICKHOUSE_USER:-default}"
 LAB_CLICKHOUSE_PASSWORD="${LAB_CLICKHOUSE_PASSWORD:-}"
-LAB_FIXTURE_UID="${LAB_FIXTURE_UID:-$(id -u)}"
-LAB_FIXTURE_GID="${LAB_FIXTURE_GID:-$(id -g)}"
+LAB_FIXTURE_UID="${LAB_FIXTURE_UID:-1000}"
+LAB_FIXTURE_GID="${LAB_FIXTURE_GID:-1000}"
 
 # AWS SDK/urllib3 proxy bypass matching is host based and does not consistently
 # honor the runner's CIDR entries. Keep all lab control/data traffic direct,
@@ -50,7 +48,7 @@ clickhouse_query() {
 
 clickhouse_database_name() {
   local run_id="$1"
-  printf 'deepsync_ci_%s' "${run_id//[^A-Za-z0-9_]/_}"
+  printf 'terrasync_ci_%s' "${run_id//[^A-Za-z0-9_]/_}"
 }
 
 verify_integrity_report() {
@@ -139,7 +137,7 @@ require_single_matrix_credentials() {
 hdfs_run_root() {
   local run_id="$1"
   validate_run_id "$run_id"
-  python3 - "$LAB_HDFS_LOCATION" "$LAB_HDFS_ADMIN_USER" "$run_id" "${LAB_HDFS_BASE_PATH:-/tmp/deepsync-nightly}" <<'PY'
+  python3 - "$LAB_HDFS_LOCATION" "$LAB_HDFS_ADMIN_USER" "$run_id" "${LAB_HDFS_BASE_PATH:-/tmp/terrasync-nightly}" <<'PY'
 import re
 import sys
 import urllib.parse

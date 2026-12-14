@@ -23,7 +23,7 @@ body:
       options:
         - label: nfs-rs
         - label: data-mover-rs
-        - label: deepsync-rs
+        - label: terrasync-rs
   - type: textarea
     id: acceptance
     attributes:

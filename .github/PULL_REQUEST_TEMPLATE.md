@@ -23,7 +23,7 @@ Affected repositories:
 
 - [ ] nfs-rs
 - [ ] data-mover-rs
-- [ ] deepsync-rs
+- [ ] terrasync-rs
 
 ## Compatibility
 

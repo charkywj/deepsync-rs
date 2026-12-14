@@ -39,6 +39,6 @@ nohup.out
 .playwright-mcp
 
 # === 杂项 ===
-memory_usage_rust-deepsync.log
+memory_usage_rust-terrasync.log
 .claude/settings.local.json
 .claude/worktrees

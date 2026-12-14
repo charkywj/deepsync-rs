@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate an independently produced deepsync single-process evidence report."""
+"""Validate an independently produced terrasync single-process evidence report."""
 
 import json
 import re
@@ -12,12 +12,12 @@ PROFILES = (
     "nfs3",
     "nfs40",
     "nfs41",
-    "cifs_dxn",
+    "cifs_fas2750",
     "s3_standard",
     "s3_dxn",
     "hdfs",
 )
-DEFERRED_PROFILES = ("cifs_dxn",)
+DEFERRED_PROFILES = ("cifs_fas2750",)
 SHA = re.compile(r"^[0-9a-f]{40}$")
 CELL_FIELDS = (
     "gate_id",
@@ -35,12 +35,12 @@ CELL_FIELDS = (
 def validate_report(report):
     if report.get("schema_version") != 1:
         raise ValueError("schema_version must be 1")
-    if report.get("repository") != "JayTsu-sh/deepsync-rs":
-        raise ValueError("repository must identify deepsync-rs")
-    if report.get("mode") != "deepsync_single_process":
-        raise ValueError("mode must be deepsync_single_process")
+    if report.get("repository") != "JayTsu-sh/terrasync-rs":
+        raise ValueError("repository must identify terrasync-rs")
+    if report.get("mode") != "terrasync_single_process":
+        raise ValueError("mode must be terrasync_single_process")
     if not SHA.fullmatch(str(report.get("exact_commit", ""))):
-        raise ValueError("deepsync exact commit is required")
+        raise ValueError("terrasync exact commit is required")
     dependency = report.get("dependency_commits", {}).get("data-mover-rs", "")
     if not SHA.fullmatch(str(dependency)):
         raise ValueError("data-mover-rs exact commit is required")
@@ -107,7 +107,7 @@ def main(argv):
     report = validate(Path(argv[1]))
     deferred = report.get("deferred_profiles", [])
     print(
-        f"deepsync single-process matrix: {len(report.get('profiles', PROFILES))} profiles, "
+        f"terrasync single-process matrix: {len(report.get('profiles', PROFILES))} profiles, "
         f"{len(report['cells'])} independent cells, deferred={','.join(deferred) or 'none'}"
     )
 

@@ -6,12 +6,12 @@ import json
 
 from mcp.server.fastmcp import FastMCP
 
-from .client import APIError, DeepsyncClient
+from .client import APIError, TerrasyncClient
 
 
-def register(mcp: FastMCP, client: DeepsyncClient) -> None:
+def register(mcp: FastMCP, client: TerrasyncClient) -> None:
 
-    @mcp.resource("deepsync://endpoints")
+    @mcp.resource("terrasync://endpoints")
     async def list_endpoints() -> str:
         """All configured storage endpoints."""
         try:
@@ -20,7 +20,7 @@ def register(mcp: FastMCP, client: DeepsyncClient) -> None:
         except APIError as e:
             return f"Error: {e}"
 
-    @mcp.resource("deepsync://endpoints/{id}")
+    @mcp.resource("terrasync://endpoints/{id}")
     async def get_endpoint(id: str) -> str:
         """Detailed info for a single storage endpoint."""
         try:
@@ -29,7 +29,7 @@ def register(mcp: FastMCP, client: DeepsyncClient) -> None:
         except APIError as e:
             return f"Error: {e}"
 
-    @mcp.resource("deepsync://tasks")
+    @mcp.resource("terrasync://tasks")
     async def list_tasks() -> str:
         """All migration tasks with current status."""
         try:
@@ -38,7 +38,7 @@ def register(mcp: FastMCP, client: DeepsyncClient) -> None:
         except APIError as e:
             return f"Error: {e}"
 
-    @mcp.resource("deepsync://tasks/{id}")
+    @mcp.resource("terrasync://tasks/{id}")
     async def get_task(id: str) -> str:
         """Full detail for a single migration task."""
         try:
@@ -47,7 +47,7 @@ def register(mcp: FastMCP, client: DeepsyncClient) -> None:
         except APIError as e:
             return f"Error: {e}"
 
-    @mcp.resource("deepsync://tasks/{id}/progress")
+    @mcp.resource("terrasync://tasks/{id}/progress")
     async def get_task_progress(id: str) -> str:
         """Real-time progress snapshot for a running task."""
         try:
@@ -56,7 +56,7 @@ def register(mcp: FastMCP, client: DeepsyncClient) -> None:
         except APIError as e:
             return f"Error: {e}"
 
-    @mcp.resource("deepsync://tasks/{id}/analytics")
+    @mcp.resource("terrasync://tasks/{id}/analytics")
     async def get_task_analytics(id: str) -> str:
         """File distribution analytics for a completed scan task."""
         try:
@@ -65,7 +65,7 @@ def register(mcp: FastMCP, client: DeepsyncClient) -> None:
         except APIError as e:
             return f"Error: {e}"
 
-    @mcp.resource("deepsync://config")
+    @mcp.resource("terrasync://config")
     async def get_config() -> str:
         """Current system configuration."""
         try:
