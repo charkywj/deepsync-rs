@@ -139,7 +139,7 @@ CLI／ClickHouse／callback、NFSv4.0／4.2／pNFS、掉电及吞吐／RSS 仍�
 
 ### NFS 元数据计划的实际请求审计
 
-在锁定的 data-mover-rs（`c52c210`）仓库根目录运行。将 `APP_LIB_TEST_BINARY` 设为预编译的 app lib 测试程序绝对路径，
+在锁定的 data-mover-rs（`184cb32`）仓库根目录运行。将 `APP_LIB_TEST_BINARY` 设为预编译的 app lib 测试程序绝对路径，
 `NFS_SOURCE_URL` 设为已准备好的独占 NFS 源 URL（路径须匹配 `/srv/nfs/v4:/ci/nightly-nfs-direct-[A-Za-z0-9_-]+`），
 `NFS_TARGET_URL` 设为独立的 NFS 目标 URL。两个前缀不得重叠。
 
@@ -170,7 +170,7 @@ SourceMetadataAcquisitionFailed 的 ACL／PermissionDenied 原因；目标数据
 ### S3 目标持久化与已复制项删源
 
 `migration::source_cleanup::real_tests::target_s3::real_target_s3_persistence_gates_unchanged_source_removal`
-是 app lib ignored 真实用例，使用 data-mover 的[隔离 RustFS runner](https://github.com/JayTsu-sh/data-mover-rs/blob/c52c2100a8d248b157cfaea7d91984dd0b5bc045/tests/lab/run-source-purge-local.py)。在对应版本的 data-mover-rs 仓库根目录执行
+是 app lib ignored 真实用例，使用 data-mover 的[隔离 RustFS runner](https://github.com/JayTsu-sh/data-mover-rs/blob/184cb32932849232d8651fb97db18cf1fbe4bf77/tests/lab/run-source-purge-local.py)。在对应版本的 data-mover-rs 仓库根目录执行
 `python3 tests/lab/run-source-purge-local.py --namespace-persistence`，并以
 `LAB_S3_PURGE_TEST_BINARY` 指定编译好的 app lib 测试程序，`LAB_S3_PURGE_TEST_NAME` 指定上述精确名称。
 先用 `--list` 确认测试存在，防止过滤为空被当作通过。runner 创建独占版本化桶和前缀，
@@ -900,3 +900,7 @@ ignored 条目保留。初次额外真实夹具修正了 SELECT 位于 HTTP body
 `/tmp/terrasync-history-data-perf/`，程序 `/tmp/run_history_data_local_perf.py` 与复测脚本，
 变更前 SHA-256 `6a0511a748c6bbfb625af15d9c6f5954dfafe22409ee48b386769af17a712cd6`，
 变更后 `f1d75f8d40a117eaf592d948576472185ffe66547a8f98b093e69174d9a0f6e6`。
+
+### S3 Complete 响应静默
+
+运行入口与断言见 [S3 慢合并](README.md#s3-慢合并)。CI 覆盖 Direct，夜测和发布验证覆盖 NFSv3 到 S3 的断点续传模式。

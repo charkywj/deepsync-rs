@@ -40,6 +40,11 @@ nfs://192.168.50.23/export/nfsv4?version=4.1    # 目标端
 ```
 
 ### S3 / rustfs
+
+分片合并仅关闭 Complete 响应方向的停滞检测，保留上传、连接和首字节保护。默认总时限为 300 秒，
+其他操作默认 30 秒。显式正整数 `S3_OPERATION_TIMEOUT`（秒）同时覆盖两者。Direct 写入与暂存发布
+均可取消正在等待的 Complete。中断后可能已经提交，须按目标证据判断，不能仅凭 HTTP 200、退出码
+或同名对象存在删源。慢合并可能延长连接和并发槽位的占用。见[真实协议回归](../../tests/lab/README.md#s3-慢合并)。
 ```
 # HTTP（rustfs 测试环境）
 s3://<access-key>:<secret-key>@bucket.host:port/prefix

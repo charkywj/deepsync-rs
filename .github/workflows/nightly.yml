@@ -81,6 +81,9 @@ jobs:
         run: |
           DEEPSYNC_BINARY="$CARGO_TARGET_DIR/release/deepsync" \
             flock --wait 10800 /tmp/terrasync-lab-tests.lock tests/lab/run-e2e.sh "$RUN_ID"
+      - name: NFSv3 to S3 slow multipart completion (4 GiB)
+        timeout-minutes: 25
+        run: flock --wait 300 /tmp/terrasync-lab-tests.lock bash tests/lab/run-s3-complete.sh "$RUN_ID"
       - name: TS-SINGLE 64-cell matrix
         id: single_matrix
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

@@ -24,6 +24,13 @@ jobs:
       - name: CLI and remote process E2E (serial)
         run: cargo test --locked --test deletion_cli --test remote_process_e2e -- --test-threads=1
 
+      - name: S3 slow Complete regression (real CLI, loopback S3)
+        timeout-minutes: 8
+        run: |
+          python3 -m venv "$RUNNER_TEMP/slow-complete"
+          "$RUNNER_TEMP/slow-complete/bin/pip" install 'moto[server]==5.1.17'
+          "$RUNNER_TEMP/slow-complete/bin/python" tests/lab/ci_s3_complete.py target/debug/deepsync
+
   web:
     runs-on: ubuntu-latest
     defaults:
