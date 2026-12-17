@@ -581,6 +581,10 @@ A supplied branch, commit or tag must resolve to a commit reachable from
 selected checkout before starting lab checks or fixture setup. Version 7
 requires `target/release/deepsync` and the `deepsync-single-matrix` evidence
 root. A v6 checkout can still produce the old binary and evidence paths.
+Release compiles all features for compatibility, then builds and starts the
+default-feature release CLI for runtime gates and the release validation
+artifact. The opt-in profiling build needs Tokio tracing configuration, and
+the licensed build needs its own runtime credentials.
 
 Enforcing the dispatch ref at runner admission requires GitHub runner-group
 policy that allows only trusted workflow paths pinned to protected refs.

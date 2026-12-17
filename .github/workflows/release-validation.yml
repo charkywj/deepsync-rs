@@ -67,7 +67,12 @@ jobs:
       - name: TS-SINGLE matrix contract
         run: python3 -m unittest tests/test_single_process_matrix.py
       - run: flock --wait 10800 /tmp/terrasync-lab-tests.lock cargo test --locked --test remote_process_e2e --no-fail-fast
-      - run: cargo build --release --all-features --locked
+      - name: Build all features for compatibility
+        run: cargo build --release --all-features --locked
+      - name: Build the default release CLI for runtime validation
+        run: |
+          cargo build --release --locked --bin deepsync
+          target/release/deepsync --version
       - name: NFSv3 to S3 slow multipart completion (4 GiB)
         timeout-minutes: 25
         run: flock --wait 300 /tmp/terrasync-lab-tests.lock bash tests/lab/run-s3-complete.sh "$RUN_ID"
