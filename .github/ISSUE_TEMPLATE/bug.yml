@@ -1,0 +1,49 @@
+name: 缺陷报告
+description: 报告可观察的错误、数据差异或任务失败，附复现与验收条件。
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: 标题写出触发条件、受影响的操作和可观察的失败。提交前删除凭据、内部地址和客户数据。
+  - type: textarea
+    id: impact
+    attributes:
+      label: 问题与影响
+      description: 用两三句话说明用户做了什么、哪里失败、影响多大。间歇问题写明成功对照或复现频率。
+      placeholder: 例如，同一共享内迁移 973 个文件，首次全部失败。保留源树并换空目标重跑，973 个文件均成功。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期行为
+      description: 说明应有的结果及依据。若产品契约尚不明确，列出需要确认的行为。
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: 如何复现
+      description: 写明所测版本、运行模式、必要配置、数据集、步骤和触发时点。自动化用例附编号及入口，版本未知时注明。
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 实际结果与对照
+      description: 提供关键错误和测量结果。分别写出失败轮、成功对照、重跑时改变的条件。标注未测项和证据缺口。
+    validations:
+      required: true
+  - type: textarea
+    id: diagnosis
+    attributes:
+      label: 初步定位与待确认
+      description: 将已证实的事实、假设和下一步区分实验分开。引用代码时给出固定版本链接。
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收标准
+      description: 每项给出可独立核验的操作和判定条件，包含需要保留的异常保护。
+      placeholder: "- [ ] 在原失败条件下复测，核对结果、错误计数和数据完整性。"
+    validations:
+      required: true
