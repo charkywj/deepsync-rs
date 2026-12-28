@@ -35,14 +35,58 @@ def require(ok, field):
         raise ValueError(field)
 
 
+def verify_interruption(data, scan):
+    before = data["interruption"]
+    require(before["execution"] and before["execution"] != data["execution"]
+            and before["job_id"] == data["job_id"] and data["job_id"]
+            and before["exit_observed"] is True and 0 < before["progress"] < 1
+            and before["exit_ms"] <= before["snapshot_ms"] < data["resume_ms"],
+            "interruption evidence")
+    if scan:
+        require(before["delete_detection_started"] is False
+                and before["generation_before"] == before["generation_at_snapshot"]
+                and 0 <= before["checkpoint"] <= before["durable_rows"], "scan snapshot")
+
+
+def verify_timing(data, detect_ms, recovery_ms):
+    detected = data["detected_ms"]
+    require(0 <= detected - data["injected_ms"] <= detect_ms, "detection")
+    if recovery_ms is not None:
+        require(0 <= data["recovered_or_stopped_ms"] - detected <= recovery_ms, "recovery")
+
+
+def verify_uploads(data):
+    prefix = data["run_prefix"]
+    pages = data["upload_pages"]
+    require(data["CompleteMultipartUpload_503"] > 0 and prefix and pages
+            and data["list_operation"] == "ListMultipartUploads", "multipart")
+    marker = (None, None)
+    seen = set()
+    for index, page in enumerate(pages):
+        require(page["Prefix"] == prefix and page["Uploads"] == [], "incomplete upload")
+        require((page.get("KeyMarker") or None, page.get("UploadIdMarker") or None) == marker
+                and marker not in seen, "pagination gap")
+        seen.add(marker)
+        more = index < len(pages) - 1
+        require(page["IsTruncated"] is more, "missing or extra page")
+        if more:
+            marker = (page["NextKeyMarker"], page.get("NextUploadIdMarker") or None)
+            require(marker[0], "missing next key")
+
+
 def verify(case, data):
     if "manifest" in case:
         spec = case["manifest"]
         require(data["id"] == spec["id"], "manifest")
         for check in spec["keywords"]["verify"]:
             require(data["checks"][check] is True, check)
+        if spec["id"] == "FI_PWR-FSCAN_NFS3-0001":
+            verify_interruption(data, True)
+            budget = spec["budget"]
+            verify_timing(data, engine.parse_duration(budget["detect"]) * 1000,
+                          engine.parse_duration(budget["scan_recovery_window"]) * 1000)
         if "CIFS_S3" in spec["id"]:
-            require(data["CompleteMultipartUpload_503"] > 0 and not data["open_uploads"], "multipart")
+            verify_uploads(data)
         return
     phase = case["phase"]
     fault = case["fault"]
@@ -59,10 +103,12 @@ def verify(case, data):
             require(data["offline"] == [case["node"]] and data["role"] == case["role"], "node")
         if fault == "cluster-power":
             require(sorted(data["offline"]) == [0, 1, 2] and data["rerun"], "restart")
+        if fault == "cluster-power" or case.get("role") == "executor":
+            verify_interruption(data, phase.startswith("scan"))
         if fault.endswith("loss"):
-            require(data["other_network_up"] and 0 <= data["detect_ms"] <= 30000, "network")
-            if phase.startswith("scan") and data["dependency"] in ("source", "clickhouse"):
-                require(0 <= data["recovery_ms"] <= 3000, "recovery")
+            require(data["other_network_up"] is True, "network")
+            bounded = phase.startswith("scan") and data["dependency"] in ("source", "clickhouse")
+            verify_timing(data, 30000, 3000 if bounded else None)
     errors = data["expected_errors"]
     if fault in ("access-denied", "share-unavailable", "disk-full", "rename-denied", "sharing-violation"):
         require(errors and all(e["reason"] == fault and e["path"] for e in errors), "cause")

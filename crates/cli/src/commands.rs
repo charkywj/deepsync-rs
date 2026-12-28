@@ -311,6 +311,22 @@ pub async fn sync_cmd(
         packaged,
         package_depth: package_depth.unwrap_or(0),
         raw_command_line,
+        #[cfg(all(feature = "lab-fault-injection", feature = "remote"))]
+        progress_callback_url: if remote.is_some() {
+            std::env::var("LAB_REMOTE_CALLBACK_PORT")
+                .ok()
+                .map(|value| {
+                    let port = value
+                        .parse::<u16>()
+                        .map_err(|_| CliError::InvalidParameter("invalid LAB_REMOTE_CALLBACK_PORT".to_string()))?;
+                    app::callback::CallbackEndpoint::parse(&format!("http://127.0.0.1:{port}/callback"))
+                        .map_err(|err| CliError::InvalidParameter(err.to_string()))
+                })
+                .transpose()?
+        } else {
+            None
+        },
+        #[cfg(not(all(feature = "lab-fault-injection", feature = "remote")))]
         progress_callback_url: None,
         transfer_mode: TransferMode::from_resume(resume),
         delete_target,

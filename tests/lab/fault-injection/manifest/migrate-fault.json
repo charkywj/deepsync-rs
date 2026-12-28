@@ -20,7 +20,8 @@
         "verify": [
           "exit",
           "target-bytes",
-          "resume-completeness"
+          "resume-completeness",
+          "callback-payload"
         ],
         "dataset": [
           "D3"
@@ -279,7 +280,19 @@
           "hook": "verify-fault-detection",
           "args": {
             "sender_log": "${EVIDENCE_DIR}/sender-round1.log",
+            "transport_log": "${EVIDENCE_DIR}/logs/${SYNC_ID_R1}/app.log",
             "budget_detect_s": 30
+          }
+        },
+        {
+          "id": "http",
+          "kind": "hook",
+          "hook": "verify-remote-callback",
+          "verify": "callback-payload",
+          "args": {
+            "first": "${SYNC_ID_R1}",
+            "second": "${SYNC_ID_R2}",
+            "partition": true
           }
         }
       ],
@@ -749,7 +762,10 @@
           "hook": "verify-multipart",
           "args": {
             "min_hits": 1,
-            "size_mib": 64
+            "size_mib": 64,
+            "list_operation": "ListMultipartUploads",
+            "prefix": "${MIG_TARGET}",
+            "all_pages": true
           }
         }
       ],
@@ -803,7 +819,8 @@
         "verify": [
           "exit",
           "target-bytes",
-          "resume-completeness"
+          "resume-completeness",
+          "callback-payload"
         ],
         "dataset": [
           "D3"
@@ -1048,6 +1065,17 @@
             "exit": 0
           },
           "timeout": "60s"
+        },
+        {
+          "id": "http",
+          "kind": "hook",
+          "hook": "verify-remote-callback",
+          "verify": "callback-payload",
+          "args": {
+            "first": "${SYNC_ID_R1}",
+            "second": "${SYNC_ID_R2}",
+            "partition": false
+          }
         }
       ],
       "cleanup": [

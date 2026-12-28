@@ -14,3 +14,9 @@ runner 预置 LISA_FI_DRIVER 可执行文件路径。调用 DRIVER prepare|run|r
 - 普通场景不注入。业务网和管理网分别隔离，保留另一路探针和带外通道。单节点逐台覆盖启动前下电、执行节点中途下电、非执行节点中途下电，核对实际角色。整集群须同时离线，再恢复至健康后复跑。硬断电以带外电源状态为准。进程突然消失时由外部观察者取证，不要求死进程发送回调。
 - SMB 故障由服务端测试共享或隔离代理制造。临时断连恢复不计错，永久权限、共享、配额、发布失败按指定路径和原因计错。终态失败先收集失败轮，恢复后再核最终结果。
 - run 返回字段以 nightly.verify 为准。expected_errors 来自注入计划与独立观察，按执行 ID 和批次去掉重投，callback 来自 HTTP 捕获，ch_report 和 ch_rows 独立查询 CH，expected_rows 根据数据集清单和增量变更生成唯一规范记录，含路径、状态、版本和代次。源目标散列由独立客户端读取。禁用从实际结果反推期望。双进程本地测试不接 CH。
+
+## 恢复证据与超时
+
+驱动使用同一观察者的单调时钟，时间字段单位为毫秒。网络故障及断电扫描记录 injected_ms、detected_ms、recovered_or_stopped_ms，后两段分别判定。执行节点断电、整集群断电及 FI_PWR-FSCAN 返回 job_id、execution、resume_ms 和 interruption 对象。对象中 job_id 与恢复轮相同，execution 必须不同，记录 progress、exit_observed、exit_ms、snapshot_ms。扫描另存 delete_detection_started、generation_before、generation_at_snapshot、checkpoint、durable_rows。整集群离线时由外部记录退出，服务恢复后、任务重启前采集快照。S3 驱动返回 run_prefix、list_operation、upload_pages（逐页保留 Prefix、Uploads、IsTruncated、请求及下一页的 KeyMarker 和 UploadIdMarker，空列表显式写 []），必须遍历本轮前缀所有 ListMultipartUploads 页。
+
+双进程使用 cargo build --locked --features lab-fault-injection --bin deepsync。runner 临时监听回环地址，仅向 Sender 设置 LAB_REMOTE_CALLBACK_PORT，实收请求保存为 callback.jsonl。普通构建不读取该变量。缺失恢复终报时验收失败。

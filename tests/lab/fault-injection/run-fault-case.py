@@ -350,82 +350,100 @@ def run_hook(hook: str, args: Dict[str, Any], evidence_dir: Path, variables: Dic
     }
 
 
+def budget_left(deadline, limit=None):
+    seconds = max(0.0, deadline - time.monotonic())
+    return min(seconds, limit) if limit is not None else seconds
+
+
 def execute_steps(case: Case, variables: Dict[str, str], evidence_dir: Path, deadline: float) -> List[Dict[str, Any]]:
     results: List[Dict[str, Any]] = []
     spawned: Dict[str, Dict[str, Any]] = {}
-    for position, step in enumerate(case.steps):
-        name = step.get("name") or f"step-{position}"
-        kind = step.get("kind")
-        record: Dict[str, Any] = {"name": name, "kind": kind, "status": "pending"}
-        results.append(record)
-        if time.monotonic() > deadline:
-            record.update(status="failed", detail="总预算耗尽")
-            break
-        started = time.monotonic()
-        try:
-            if kind == "spawn":
-                command = deep_resolve(step["command"], variables)
-                step_env = deep_resolve(step.get("env", {}), variables)
-                spawn_env = None
-                if step_env:
-                    spawn_env = dict(os.environ)
-                    spawn_env.update({str(key): str(value) for key, value in step_env.items()})
-                workdir = Path(variables["WORK_DIR"])
-                workdir.mkdir(parents=True, exist_ok=True)
-                log_path = evidence_dir / step.get("log", f"{name}.log")
-                with open(log_path, "ab") as log:
-                    process = subprocess.Popen(
-                        command, stdout=log, stderr=subprocess.STDOUT, cwd=str(workdir), start_new_session=True, env=spawn_env
-                    )
-                spawned[name] = {"process": process, "started": started}
-                record.update(status="spawned", pid=process.pid)
-            elif kind == "expect-exit":
-                target = spawned.get(step.get("spawn"))
-                if target is None:
-                    record.update(status="failed", detail=f"spawn 目标 {step.get('spawn')!r} 未成功启动")
-                else:
-                    process = target["process"]
-                    expect = step.get("expect", {})
-                    within = parse_duration(expect.get("within"), default=max(1.0, deadline - time.monotonic()))
-                    try:
-                        code = process.wait(timeout=within)
-                        record.update(status="exited", exit_code=code)
-                        if expect.get("zero") and code != 0:
-                            record.update(status="failed", detail=f"期望零退出码,实际 {code}")
-                        elif expect.get("nonzero") and code == 0:
-                            record.update(status="failed", detail="期望非零退出码,实际 0")
-                    except subprocess.TimeoutExpired:
+    try:
+        for position, step in enumerate(case.steps):
+            name = step.get("name") or f"step-{position}"
+            kind = step.get("kind")
+            record: Dict[str, Any] = {"name": name, "kind": kind, "status": "pending"}
+            results.append(record)
+            if time.monotonic() > deadline:
+                record.update(status="failed", detail="总预算耗尽")
+                break
+            started = time.monotonic()
+            try:
+                if kind == "spawn":
+                    command = deep_resolve(step["command"], variables)
+                    step_env = deep_resolve(step.get("env", {}), variables)
+                    if "LAB_REMOTE_CALLBACK_PORT" in variables and "--remote" in command:
+                        step_env["LAB_REMOTE_CALLBACK_PORT"] = variables["LAB_REMOTE_CALLBACK_PORT"]
+                    spawn_env = None
+                    if step_env:
+                        spawn_env = dict(os.environ)
+                        spawn_env.update({str(key): str(value) for key, value in step_env.items()})
+                    workdir = Path(variables["WORK_DIR"])
+                    workdir.mkdir(parents=True, exist_ok=True)
+                    log_path = evidence_dir / step.get("log", f"{name}.log")
+                    with open(log_path, "ab") as log:
+                        process = subprocess.Popen(
+                            command, stdout=log, stderr=subprocess.STDOUT, cwd=str(workdir), start_new_session=True, env=spawn_env
+                        )
+                    spawned[name] = {"process": process, "started": started}
+                    record.update(status="spawned", pid=process.pid)
+                elif kind == "expect-exit":
+                    target = spawned.get(step.get("spawn"))
+                    if target is None:
+                        record.update(status="failed", detail=f"spawn 目标 {step.get('spawn')!r} 未成功启动")
+                    else:
+                        process = target["process"]
+                        expect = step.get("expect", {})
+                        within = budget_left(deadline, parse_duration(expect.get("within")))
                         try:
-                            os.killpg(process.pid, signal.SIGKILL)
-                        except ProcessLookupError:
-                            pass
-                        try:
-                            process.wait(timeout=10)
+                            code = process.wait(timeout=within)
+                            record.update(status="exited", exit_code=code)
+                            if expect.get("zero") and code != 0:
+                                record.update(status="failed", detail=f"期望零退出码,实际 {code}")
+                            elif expect.get("nonzero") and code == 0:
+                                record.update(status="failed", detail="期望非零退出码,实际 0")
                         except subprocess.TimeoutExpired:
-                            pass
-                        record.update(status="failed", detail=f"进程 {within}s 内未退出(疑似 hang),已 SIGKILL")
-            elif kind == "hook":
-                args = deep_resolve(step.get("args", {}), variables)
-                if step.get("trigger") is not None:
-                    args = dict(args)
-                    args["trigger"] = deep_resolve(step["trigger"], variables)
-                outcome = run_hook(step["hook"], args, evidence_dir, variables, max(1.0, deadline - time.monotonic()), step.get("log", f"{name}.log"))
-                record.update(status=outcome["status"], exit_code=outcome["exit_code"], detail=outcome["detail"])
-            elif kind == "sleep":
-                seconds = parse_duration(step.get("seconds", "0s"), default=0.0) or 0.0
-                remaining = deadline - time.monotonic()
-                if seconds > remaining:
-                    record.update(status="failed", detail="sleep 超出剩余预算")
-                else:
-                    time.sleep(seconds)
-                    record.update(status="done")
-        except Blocked as exc:
-            record.update(status="blocked", detail=str(exc))
-        except subprocess.TimeoutExpired:
-            record.update(status="failed", detail="hook/命令超时")
-        except Exception as exc:  # 引擎容错:记录后继续产出 verdict
-            record.update(status="error", detail=f"{type(exc).__name__}: {exc}")
-        record["duration_ms"] = int((time.monotonic() - started) * 1000)
+                            try:
+                                os.killpg(process.pid, signal.SIGKILL)
+                            except ProcessLookupError:
+                                pass
+                            try:
+                                process.wait(timeout=10)
+                            except subprocess.TimeoutExpired:
+                                pass
+                            record.update(status="failed", detail=f"进程 {within}s 内未退出(疑似 hang),已 SIGKILL")
+                elif kind == "hook":
+                    args = deep_resolve(step.get("args", {}), variables)
+                    if step.get("trigger") is not None:
+                        args = dict(args)
+                        args["trigger"] = deep_resolve(step["trigger"], variables)
+                    outcome = run_hook(step["hook"], args, evidence_dir, variables, budget_left(deadline), step.get("log", f"{name}.log"))
+                    record.update(status=outcome["status"], exit_code=outcome["exit_code"], detail=outcome["detail"])
+                elif kind == "sleep":
+                    seconds = parse_duration(step.get("seconds", "0s"), default=0.0) or 0.0
+                    remaining = deadline - time.monotonic()
+                    if seconds > remaining:
+                        record.update(status="failed", detail="sleep 超出剩余预算")
+                    else:
+                        time.sleep(seconds)
+                        record.update(status="done")
+            except Blocked as exc:
+                record.update(status="blocked", detail=str(exc))
+            except subprocess.TimeoutExpired:
+                record.update(status="failed", detail="hook/命令超时")
+            except Exception as exc:  # 引擎容错:记录后继续产出 verdict
+                record.update(status="error", detail=f"{type(exc).__name__}: {exc}")
+            record["duration_ms"] = int((time.monotonic() - started) * 1000)
+    finally:
+        for target in spawned.values():
+            process = target["process"]
+            if process.poll() is None:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                process.wait(timeout=10)
+                results.append(dict(name="reap", status="failed", detail="uncollected workload"))
     return results
 
 
@@ -442,13 +460,13 @@ def execute_checks(case: Case, variables: Dict[str, str], evidence_dir: Path, de
         try:
             if check.get("kind") == "hook":
                 args = deep_resolve(check.get("args", {}), variables)
-                outcome = run_hook(check["hook"], args, evidence_dir, variables, max(1.0, deadline - time.monotonic()), f"check-{cid}.log")
+                outcome = run_hook(check["hook"], args, evidence_dir, variables, budget_left(deadline), f"check-{cid}.log")
                 record["status"] = "pass" if outcome["status"] == "passed" else "fail"
                 record["detail"] = outcome.get("detail", "")
             else:
                 command = deep_resolve(check["command"], variables)
-                timeout = parse_duration(check.get("timeout"), default=max(1.0, deadline - time.monotonic()))
-                completed = run_capture(command, timeout, cwd=variables.get("WORK_DIR"))
+                timeout = parse_duration(check.get("timeout"), default=budget_left(deadline))
+                completed = run_capture(command, budget_left(deadline, timeout), cwd=variables.get("WORK_DIR"))
                 output = completed.stdout.decode("utf-8", errors="replace")
                 append_log(evidence_dir, f"check-{cid}.log", output)
                 expect = check.get("expect", {})
@@ -478,7 +496,7 @@ def run_cleanup(case: Case, variables: Dict[str, str], evidence_dir: Path, deadl
         if isinstance(entry, dict) and entry.get("kind") == "hook":
             try:
                 args = deep_resolve(entry.get("args", {}), variables)
-                outcome = run_hook(entry["hook"], args, evidence_dir, variables, max(1.0, deadline - time.monotonic()), "cleanup.log")
+                outcome = run_hook(entry["hook"], args, evidence_dir, variables, budget_left(deadline), "cleanup.log")
                 results.append({"hook": entry["hook"], "status": outcome["status"], "detail": outcome.get("detail", "")})
             except Exception as exc:
                 results.append({"hook": entry.get("hook"), "status": "error", "detail": str(exc)})
@@ -577,7 +595,13 @@ def run_case(case: Case, overrides: Dict[str, str]) -> int:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(deep_resolve(content, variables), encoding="utf-8")
         try:
-            step_results = execute_steps(case, variables, evidence_dir, deadline)
+            if any(check.get("hook") == "verify-remote-callback" for check in case.checks):
+                from remote_callback import capture
+                with capture(evidence_dir) as port:
+                    variables["LAB_REMOTE_CALLBACK_PORT"] = port
+                    step_results = execute_steps(case, variables, evidence_dir, deadline)
+            else:
+                step_results = execute_steps(case, variables, evidence_dir, deadline)
             check_results = execute_checks(case, variables, evidence_dir, deadline)
             measurements_path = evidence_dir / "measurements.json"
             if measurements_path.is_file():

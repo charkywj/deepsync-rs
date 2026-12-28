@@ -3,8 +3,8 @@
 
 args:
   sender_log: str        第 1 轮 sender 日志(必填)
-  budget_detect_s: num   检测预算秒数(可选;仅当日志含可解析时间戳且 measurements
-                         有 inject_epoch 时做时序校验,否则跳过并在 detail 说明)
+  budget_detect_s: num   检测预算秒数，缺少注入或检测时间时失败
+  transport_log: str     Sender 传输层日志，标准错误无时间戳时使用
   error_patterns: [str]  覆盖默认错误签名(正则,逐行 search)
 退出码:0 通过;1 失败。
 默认错误签名来自 deepsync 二进制传输层故障变体(strings 探测):
@@ -106,21 +106,25 @@ def main() -> int:
             inject_epoch = measurements.get("inject_epoch")
         except json.JSONDecodeError:
             pass
-    if inject_epoch is not None:
-        error_ts = parse_timestamp(first_error_line[1])
-        if error_ts is not None:
-            detect_s = error_ts.timestamp() - float(inject_epoch)
-            detail_bits.append(f"detect={detect_s:.1f}s(首条错误时间戳 - inject_epoch)")
-            if detect_s < -5:
-                print(f"首条错误早于注入时刻超过 5s,疑似启动/配置错误而非故障检测", file=sys.stderr)
-                return 1
-            if detect_s > budget:
-                print(f"检测耗时 {detect_s:.1f}s 超出预算 {budget}s: {'; '.join(detail_bits)}", file=sys.stderr)
-                return 1
-        else:
-            detail_bits.append("日志行无可解析时间戳,跳过时序校验(预算约束由引擎 expect-exit 兜底)")
-    else:
-        detail_bits.append("measurements 无 inject_epoch,跳过时序校验")
+    error_ts = parse_timestamp(first_error_line[1])
+    if error_ts is None and spec.get("transport_log"):
+        with Path(spec["transport_log"]).open(errors="replace") as transport:
+            for line in transport:
+                if "transport::quic" in line and re.search(
+                        r"connection lost|connection closed|timed out", line, re.I):
+                    error_ts = parse_timestamp(line)
+                    if error_ts:
+                        break
+    if inject_epoch is None or error_ts is None:
+        print("缺少注入或检测时间", file=sys.stderr)
+        return 1
+    detect_s = error_ts.timestamp() - float(inject_epoch)
+    detail_bits.append(f"detect={detect_s:.6f}s")
+    if not 0 <= detect_s <= budget:
+        print(f"检测耗时 {detect_s:.6f}s 不在预算内", file=sys.stderr)
+        return 1
+    measurements["detection_ms"] = round(detect_s * 1000, 3)
+    measurements_path.write_text(json.dumps(measurements, indent=2))
 
     print("OK " + "; ".join(detail_bits))
     return 0

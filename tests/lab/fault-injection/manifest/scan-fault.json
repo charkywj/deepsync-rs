@@ -24,7 +24,8 @@
           "no-dup-events",
           "resume-completeness",
           "callback-error-count",
-          "dataset-identity"
+          "dataset-identity",
+          "interruption"
         ],
         "dataset": [
           "D1"
@@ -128,6 +129,15 @@
           "log": "ch-dump.log"
         },
         {
+          "kind": "hook",
+          "name": "snapshot-interruption",
+          "hook": "snapshot-interruption",
+          "args": {
+            "database": "fi_pwr_001",
+            "before_resume": true
+          }
+        },
+        {
           "name": "restore-power",
           "kind": "hook",
           "hook": "pve-guest-start",
@@ -224,6 +234,12 @@
           "verify": "no-skips",
           "kind": "hook",
           "hook": "verify-scan-paths"
+        },
+        {
+          "id": "interruption",
+          "kind": "hook",
+          "hook": "verify-interruption",
+          "verify": "interruption"
         }
       ],
       "cleanup": [

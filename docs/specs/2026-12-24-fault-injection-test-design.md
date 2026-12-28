@@ -55,7 +55,7 @@
 | `fault_mode` | `kill` `disconnect` `stall` `loss` `reject` `flash` `corrupt` `delay` `recover` `poweroff` `none` | 复用现有 flash/lost/disconnect/stall/reject;`poweroff` 为 host 层扩展 |
 | `protocol_path` | `local` `nfs3` `nfs40` `nfs41` `cifs_fas2750` `s3_standard` `s3_dxn` `hdfs`(有向对 `A->B`,`*` 表不限) | 即 `run-single-process-matrix.sh` 的 profiles 词表 |
 | `ch_deployment` | `single` `cluster-2x2` `cluster-3node` `none` | `none` 用于双进程无库用例(硬约束 1);`cluster-3node` 为 LiSA 3 节点集群,节点清单由用例变量提供(当前 lab:10.131.5.2/3/4) |
-| `verify` | `exit` `report-stats` `callback-payload` `callback-error-count` `ch-rows` `target-bytes` `no-dup-events` `no-skips` `resume-completeness` `identity-stable` `idempotent` `dataset-identity` | 逐条校验点索引 |
+| `verify` | `exit` `report-stats` `callback-payload` `callback-error-count` `ch-rows` `target-bytes` `no-dup-events` `no-skips` `resume-completeness` `identity-stable` `idempotent` `dataset-identity` `interruption` | 逐条校验点索引 |
 | `gate` | `ci` `nightly` `release` `manual` | 执行门禁;`manual` 含 PVE 等需人工授权的操作 |
 | `dataset` | `D1` `D2` `D3` `D4` | 夹具 ID,见 §5 |
 
@@ -101,8 +101,8 @@
 
 | 键 | 含义 | 消费方 |
 | --- | --- | --- |
-| `total` | 用例总时限。引擎据此算 deadline,steps/checks 共享;超时未退出的被测进程 SIGKILL,剩余步骤记 failed(「总预算耗尽」),保证故障用例永不 hang | `run-fault-case.py` 引擎(硬超时) |
-| `detect` | 注入后被测系统识别故障并有界退出的时限——检测耗时本身是断言对象(§1 硬约束 2) | `verify-fault-detection` hook 时序断言;`expect-exit.within` 对齐 |
+| `total` | 用例总时限。引擎据此算 deadline,steps/checks 共享;进程等待、hook 和命令检查均取单项与剩余时间的较小值。到期停止调度，终止并回收未退出的进程组，回收与环境恢复单独计时 | `run-fault-case.py` 引擎(硬超时) |
+| `detect` | 从注入到首次识别故障的时限，单独记录识别到恢复或停止的耗时 | `verify-fault-detection` hook 时序断言，`expect-exit.within` 仅约束进程等待 |
 | `scan_recovery_window` | AGENTS.md「识别后最多再恢复约 3 秒」窗口,重试/分页/并发不得重置该窗口 | 恢复类校验 |
 
 设计意图:故障注入用例不能只判最终结果,`detection_ms`/`recovery_ms`/`cancel_ms` 会缺省补进
@@ -138,7 +138,7 @@ tests/lab/fault-injection/
   evidence/<run-id>/<case-id>/   # workload*.log / inject.log / plan.json / verdict.json / dataset/
 ```
 
-引擎生命周期:`preflight → 持锁(flock) → workdir/数据集 → steps → checks → verdict.json → cleanup`。
+引擎生命周期:`preflight → 持锁(flock) → workdir/数据集 → steps → checks → finally 清理及健康检查 → 合并清理结果 → verdict.json`。
 
 - **AI 执行契约**:`--describe` 输出用例 JSON;`--dry-run` 输出执行计划(含 blocker 标注);
   `--run` 结束产出机器可读 `verdict.json`(逐 step/check pass/fail、耗时、`measurements`、
@@ -206,11 +206,12 @@ tests/lab/fault-injection/
 - 前置条件:lab 锁;`LAB_PVE_SSH_KEY` 授权 VM;D1 已建并校验;CH single;`lab-fault-injection` 构建。
 - 测试手段:启动扫描 → 事件触发(CH 观测行进入 30%–90% 窗口)→ `qm stop <vm>` → 观察有界退出
   (非零、不 hang)→ 记录 CH 行与 checkpoint → `qm start <vm>` 待 NFS ready → `scan --resume`。
-- 期望结果:断电期间退出码非零且 ≤ 检测预算;checkpoint ≤ 实际持久行数;恢复后
+- 期望结果:断电期间非零退出。注入至识别 ≤ 30 秒，识别至恢复或停止 ≤ 3 秒。
+  退出后、续扫前保存独立快照，核对未触发删除检测、已提交代次与故障前相同、checkpoint ≤ 实际持久行数。恢复后
   `observed_entries == D1 清单数`、路径集合相等、`scan_state=1`、无重复事件;
   callback 错误明细含 NFS 超时类原因且 `error_count` 与报告一致;识别后恢复 ≤ 3s 窗口约束。
 - 数据集:D1。
-- 校验点:`exit` `ch-rows` `no-skips` `no-dup-events` `resume-completeness` `callback-error-count`。
+- 校验点:`exit` `ch-rows` `no-skips` `no-dup-events` `resume-completeness` `callback-error-count` `interruption`。
 
 ### FI_PWR-FSYNC_NFS3_LOC-0001|LiSA 3 节点集群随机关停一个节点,存活节点运行全量迁移(manifest: cluster-fault)
 
@@ -262,14 +263,14 @@ tests/lab/fault-injection/
   CH incremental 行与变更集一致;无重复事件。
 - 数据集:D1+D2。校验点:`exit` `ch-rows` `callback-payload` `callback-error-count` `no-dup-events`。
 
-### FI_NET-FSYNC_LOC_LOC-0001|双进程迁移中网络分区,断点续迁(manifest: migrate-fault)✅ 已验证
+### FI_NET-FSYNC_LOC_LOC-0001|双进程迁移中网络分区,断点续迁(manifest: migrate-fault)
 
 - 场景类型:`phase=migrate.full`,`fault_layer=storage-network`,`fault_point=mid-round`,
   `fault_mode=loss`,`protocol_path=local->local`,`ch_deployment=none`
   (双进程无库),`gate=nightly`
 - 测试目的:QUIC 传输路径分区后 Sender 有界非零退出(不 hang)且日志故障信息准确;分区恢复后
   `--resume` 重跑收敛到与源完全一致,目标无续迁残留。
-- 前置条件:D3 数据集;双方二进制;`tc` 权限(lo 丢包机制,root);不启动任何数据库。
+- 前置条件:D3 数据集;双方二进制启用 `lab-fault-injection`;`tc` 权限(lo 丢包机制,root);不启动任何数据库。
 - 测试手段:Receiver `serve` → Sender `sync --remote --resume --qos 64KiB/s --block-size 64KiB` →
   `netns-netem` hook 事件触发(dest 最大文件 ≥ 源最大文件 40%)注入 lo HTB+netem loss 100%
   (u32 dport 过滤,只丢发往测试端口的 UDP)hold 30s 至 sender 进程消失 → 撤销 → 重启 Receiver
@@ -277,8 +278,8 @@ tests/lab/fault-injection/
 - 期望结果:分区期间 Sender 有界非零退出且日志命中故障签名(`verify-fault-detection`);resume 后
   dest 与 src 逐文件 SHA-256 一致(`verify-target-bytes`),无 `.deepsync-part` 残留、round2 日志
   无错误(`verify-resume-convergence`)。
-- 数据集:D3。校验点:`exit` `target-bytes` `resume-completeness`。
-- 状态:**已验证通过**。run `20261225T031517Z-3066213`:触发点 staging=2518431/6291456 字节
+- 数据集:D3。校验点:`exit` `target-bytes` `resume-completeness` `callback-payload`。
+- 历史状态（仅验证退出与收敛，未含 HTTP 验收）。run `20261225T031517Z-3066213`:触发点 staging=2518431/6291456 字节
   (40% 阈值),sender hold 30.1s 消失后非零退出,日志命中 `QUIC connection closed` 签名;resume 后
   6 文件/6293632 字节收敛、无残留。证据目录
   `deepsync-fault-injection-design/tests/lab/fault-injection/evidence/20261225T031517Z-3066213/FI_NET-FSYNC_NFS3_LOC-0001/`。
@@ -310,26 +311,26 @@ tests/lab/fault-injection/
 - 测试目的:CIFS 源迁往 S3 目标时,`CompleteMultipartUpload` 阶段 503 不留孤儿 Part,
   重试幂等,错误计数与 callback 准确。
 - 前置条件:RustFS 容器(RustFS 镜像已缓存);CIFS 共享凭据;S3 代理钩子。
-- 测试手段:预置 D5（64 MiB 文件，8 MiB 分片），先布置代理再启动迁移 → 确认 CompleteMultipartUpload 实际命中 503 至少一次 → 撤销 → 完成 → list-parts 核查。
+- 测试手段:预置 D5（64 MiB 文件，8 MiB 分片），先布置代理再启动迁移 → 确认 CompleteMultipartUpload 实际命中 503 至少一次 → 撤销 → 完成 → 按本轮独占前缀分页执行 `ListMultipartUploads` 直到最后一页。发现未完成的上传即失败，逐个上传 ID 用 `ListParts` 辅助定位。
 - 期望结果:无孤儿 Part;重试成功或准确计错;CH 终报落库;`idempotent`(重跑不重复计数)。
 - 数据集:D5。校验点:`target-bytes` `idempotent` `callback-error-count` `ch-rows`。
 - 备注:CIFS **源端**故障无用户态代理,本用例只覆盖目标端;源端以 netem 打 445 近似或用例显式
   标注未覆盖(`uncovered`)。
 
-### FI_PRC-CSYNC_LOC_LOC-0001|双进程迁移中途强杀双方,断点续迁收敛(本地 QUIC,无库)✅ 已验证(manifest: migrate-fault)
+### FI_PRC-CSYNC_LOC_LOC-0001|双进程迁移中途强杀双方,断点续迁收敛(本地 QUIC,无库)(manifest: migrate-fault)
 
 - 场景类型:`phase=migrate.resume`,`fault_layer=process`,`fault_point=mid-round`,`fault_mode=kill`,
   `protocol_path=local->local`,`ch_deployment=none`(双进程无库),`gate=nightly`
 - 测试目的:传输中途双方进程被 SIGKILL 后,目标端不留半文件(原子 rename + hash 校验兜底);
   重启后 `--resume` 最终收敛，不要求复用前缀。
-- 前置条件:`python3`、`DEEPSYNC_BIN`(debug 构建即可);无数据库、无 lab 凭据,任何机器可跑。
+- 前置条件:`python3`、`DEEPSYNC_BIN`(启用 `lab-fault-injection`);无数据库、无 lab 凭据,任何机器可跑。
 - 测试手段:第 1 轮 Receiver `serve` + Sender `sync --remote --qos 64KiB/s --block-size 64KiB`
   传 6MiB 大文件;`process-kill` hook 轮询 /proc 观测目标端 `.deepsync-part` staging 文件,
   写入 ≥2MiB 时 SIGKILL 双方(事件触发,非 sleep 定时);第 2 轮重启双方并 `--resume`。
 - 期望结果:kill 证据含触发阈值、双 PID 与 `detection_ms`;resume 后目标与源全量一致
   (6 文件 / 6293632 字节);D3 独立校验通过;无残留半文件。
-- 数据集:D3(1×6MiB 大文件 + 5 小文件)。校验点:`exit` `target-bytes` `resume-completeness`。
-- 状态:**已验证通过**。run `20261224T094426Z-2976232`:staging 达 2106777/6291456 字节时
+- 数据集:D3(1×6MiB 大文件 + 5 小文件)。校验点:`exit` `target-bytes` `resume-completeness` `callback-payload`。
+- 历史状态（仅验证退出与收敛，未含 HTTP 验收）。run `20261224T094426Z-2976232`:staging 达 2106777/6291456 字节时
   强杀(双 PID 记录在案),resume 后全量收敛;证据目录
   `deepsync-fault-injection-design/tests/lab/fault-injection/evidence/20261224T094426Z-2976232/FI_PRC-CSYNC_LOC_LOC-0001/`。
   注意:该路径只覆盖本地 QUIC 双进程形态;跨机/跨协议路径的 process 类故障仍属缺口。
@@ -349,11 +350,13 @@ tests/lab/fault-injection/
 | 全量、增量、续扫（各） | 1 | 1 | 1 | 3 节点 × 3 角色 | 1 | 3 |
 | 全量、增量、续迁（各） | 3 | 3 | 3 | 3 节点 × 3 角色 | 3 | 15 |
 
-156 个组合均要求独立核对 callback 错误路径和原因、累计计数、CH 终报和明细。断电导致进程消失时核对恢复执行身份和终报。双进程不接 CH。原 9 个 manifest 各自按 checks 验收，不推断全部具备三项校验。
+156 个组合均要求独立核对 callback 错误路径和原因、累计计数、CH 终报和明细。执行节点或整集群断电时，外部观察者保存中断轮作业 ID、执行 ID、进度、退出及快照时间。恢复轮沿用作业 ID，执行 ID 必须更新，启动时间晚于快照，独立核对恢复轮终报。启动前下电和未中断的存活节点不要求虚构中断记录。双进程不接 CH。原 9 个 manifest 各自按 checks 验收，不推断全部具备三项校验。
+
+双进程用例由本机 HTTP 服务独立采集两个 Sender 的 POST，按 job_id 区分轮次。分区轮要求终报、一次任务错误及对应的 QUIC 诊断。强杀轮以外部 PID 证据为准，进程被杀前不应已有终报。两种恢复轮均须收到带身份的完整终报，任务错误与条目错误均为零。全程不连接数据库。
 
 ## 9. 未测项与风险
 
-已接入调度的用例不等同实测通过。需要部署隔离 runner 和 LISA_FI_DRIVER，缺少驱动的场景阻塞。禁止直接使用共享 VM 和共享集群。现有本地强杀及丢包只证明最终收敛。真实 NFS3 源 QUIC 分区、SMB 协商与签名策略、整集群恢复均无实测证据。
+已接入调度的用例不等同实测通过。需要部署隔离 runner 和 LISA_FI_DRIVER，缺少驱动的场景阻塞。禁止直接使用共享 VM 和共享集群。历史本地强杀及丢包记录只证明最终收敛。真实 NFS3 源 QUIC 分区、SMB 协商与签名策略、整集群恢复均无实测证据。
 
 ## 附录 A:现状覆盖分析快照(2026-12-24,HEAD 468da03)
 
