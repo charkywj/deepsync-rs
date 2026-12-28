@@ -379,7 +379,7 @@ negative_gate "$missing_config" 'Error: Configuration error: HDFS Source role co
   negative_missing_source_config
 write_evidence gate-phase negative_credentials
 negative_gate "$invalid_config" \
-  'Error: failed to connect Hdfs backend: HDFS get storage root failed (Authentication): authentication failed' \
+  'Error: failed to connect Hdfs backend: backend session Connect failed (Authentication, Permanent): HDFS get storage root failed (Authentication): authentication failed' \
   negative_invalid_credentials_secret_safe
 
 printf 'deepsync-hdfs-%s\n' "$run_id" > "$fixture_root/payload.bin"

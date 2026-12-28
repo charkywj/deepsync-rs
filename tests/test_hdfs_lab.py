@@ -730,7 +730,7 @@ if [ "$3" = scan ]; then
     */missing.toml)
       echo 'Error: Configuration error: HDFS Source role configuration is required' >&2 ;;
     */invalid.toml)
-      echo 'Error: failed to connect Hdfs backend: HDFS get storage root failed (Authentication): authentication failed' >&2 ;;
+      echo 'Error: failed to connect Hdfs backend: backend session Connect failed (Authentication, Permanent): HDFS get storage root failed (Authentication): authentication failed' >&2 ;;
   esac
   exit 1
 fi
@@ -840,6 +840,26 @@ fi
             "did not produce the expected rejection (exit 124)", result.stderr
         )
         self.assertEqual(calls, ["scan"])
+        self.assertEqual(cleanup["status"], "not_attempted")
+        self.assertFalse(certified)
+
+    def test_invalid_credentials_require_permanent_authentication_failure(self):
+        for wrong in ("Connectivity, Transient", "Authentication, Transient"):
+            with self.subTest(wrong=wrong):
+                result, calls, cleanup, certified = self.run_gate(
+                    self.negative_checks.replace("Authentication, Permanent", wrong)
+                )
+                self.assertIn("did not produce the expected rejection (exit 1)", result.stderr)
+                self.assertEqual(calls, ["scan", "scan"])
+                self.assertEqual(cleanup["status"], "not_attempted")
+                self.assertFalse(certified)
+
+    def test_invalid_credentials_reject_details_even_with_expected_error(self):
+        result, calls, cleanup, certified = self.run_gate(
+            self.negative_checks.replace("*/invalid.toml)", '*/invalid.toml) echo "$LAB_HDFS_ADMIN_USER" >&2')
+        )
+        self.assertIn("leaked credential details", result.stderr)
+        self.assertEqual(calls, ["scan", "scan"])
         self.assertEqual(cleanup["status"], "not_attempted")
         self.assertFalse(certified)
 
