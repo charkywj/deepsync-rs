@@ -1,4 +1,5 @@
 """Nightly inventory and independent assertions for isolated lab observations."""
+import argparse
 import importlib
 import shutil
 from fixtures.smb_tree import prepare
@@ -246,10 +247,45 @@ def run_selected(cases, overrides):
     return status
 
 
+def smb_inventory():
+    cases = [c for c in engine.load_cases() if c.source == "manifest/smb-lisa.json"]
+    require(len(cases) == 156 and all("scenario" in c.raw for c in cases), "SMB inventory")
+    return cases
+
+
+def preflight(cases):
+    # No driver calls or changes to any shared storage during preflight.
+    driver = os.getenv("LISA_FI_DRIVER")
+    available = bool(driver and shutil.which(driver))
+    print(f"LISA_FI_DRIVER executable: {available}", flush=True)
+    with tempfile.TemporaryDirectory() as work:
+        checked = {}
+        for c in cases:
+            require(not engine.validate_structure(c), c.id)
+            datasets = tuple(c.keywords["dataset"])
+            if datasets not in checked:
+                root = Path(work) / "-".join(datasets)
+                digest = prepare(root, list(datasets))
+                require(prepare(root, list(datasets), verify=True) == digest, "fixture digest")
+                checked[datasets] = digest
+            print("validated", c.id, "+".join(datasets), checked[datasets][:12])
+        print(f"Validated {len(cases)} SMB/LiSA plans and {len(checked)} fixture sets. E2E executed: 0.")
+    if not available:
+        print("BLOCKED: LISA_FI_DRIVER executable not found on this runner.")
+        return 2
+    return 0
+
+
 def main():
-    cases = engine.load_cases()
-    require(LOCAL <= {c.id for c in cases}, "missing local cases")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--suite", choices=["all", "smb-lisa", "smb-lisa-preflight"], default="all")
+    suite = parser.parse_args().suite
+    cases = engine.load_cases() if suite == "all" else smb_inventory()
     require(all(c.gate == "nightly" for c in cases), "non-nightly case")
+    if suite == "all":
+        require(LOCAL <= {c.id for c in cases}, "missing local cases")
+    if suite == "smb-lisa-preflight":
+        return preflight(cases)
     return run_selected(cases, {})
 
 

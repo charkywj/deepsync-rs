@@ -4,6 +4,10 @@
 
 清单共 165 个编号，含 12 个正常用例、152 个故障用例、1 个元用例。3 个使用本地引擎，其余 162 个走隔离驱动。coverage.py 只统计 manifest 设计，执行状态看本次 CI 日志和 verdict。缺失驱动返回非零。未部署驱动前不可宣称具备集群验收能力。
 
+## Nightly 手动选择
+
+在 workflow_dispatch 中选择 suite。默认 all 和定时触发保留全套流程。smb-lisa 只向 deepsync-isolated-lab 调度新增 156 项。smb-lisa-preflight 在普通 lab runner 校验这批编号、结构、三种夹具及本机驱动可执行性，不调用驱动，不执行 E2E。缺少驱动时退出码为 2。普通 runner 的检查结果只代表该机器，不能证明隔离 runner 已就绪。
+
 ## 查询和运行
 
 在 tests/lab/fault-injection 目录运行以下命令。

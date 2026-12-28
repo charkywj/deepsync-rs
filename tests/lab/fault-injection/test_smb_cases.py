@@ -103,3 +103,12 @@ else:
              patch.object(nightly.engine, "EVIDENCE_ROOT", Path(work)), patch("builtins.print"):
             self.assertEqual(nightly.run_selected([case], {}), 2)
             self.assertEqual(json.loads(next(Path(work).rglob("verdict.json")).read_text())["status"], "blocked")
+
+    def test_nightly_smb_only_never_dispatches_old_cases(self):
+        with patch.object(sys, "argv", ["nightly.py", "--suite", "smb-lisa"]), \
+             patch.object(nightly, "run_selected", return_value=0) as dispatch:
+            self.assertEqual(nightly.main(), 0)
+        selected, _ = dispatch.call_args.args
+        expected = json.loads((ROOT / "manifest/smb-lisa.json").read_text())["cases"]
+        self.assertEqual([c.id for c in selected], [c["id"] for c in expected])
+        self.assertTrue(nightly.LOCAL.isdisjoint(c.id for c in selected))
