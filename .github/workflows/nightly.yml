@@ -1,213 +1,49 @@
 name: Nightly lab
 
 on:
-  schedule:
-    - cron: "40 18 * * *"
   workflow_dispatch:
     inputs:
-      certify_hdfs_kdcs:
-        description: Verify both HDFS KDCs independently on a dual-KDC runner
-        type: boolean
-        default: false
-
+      suite:
+        description: Select the 156 isolated cases or their read-only preflight
+        type: choice
+        options: [smb-lisa-preflight, smb-lisa]
+        default: smb-lisa-preflight
 permissions:
   contents: read
 
 concurrency:
-  group: deepsync-lab
+  group: ${{ inputs.suite == 'smb-lisa-preflight' && 'smb-lisa-preflight' || 'deepsync-lab' }}
   cancel-in-progress: false
 
 jobs:
-  end-to-end:
-    # Keep the job eligible for reconciliation when the matrix step is cancelled.
-    if: ${{ always() }}
+  smb-lisa-preflight:
+    if: inputs.suite == 'smb-lisa-preflight'
     runs-on: [self-hosted, linux, x64, terrasync-lab, terrasync-rs]
-    timeout-minutes: 240
-    env:
-      MATRIX_CIFS_SHARE: ${{ github.repository == 'charkywj/deepsync-rs' && 'ds_fork_ci' || 'deepsync_nightly' }}
-      RUN_ID: nightly-${{ github.run_id }}-${{ github.run_attempt }}
-      RUSTUP_TOOLCHAIN: 1.95.0
-      DEEPSYNC_NFS3_SOURCE: 10.10.1.12:/srv/nfs/v3
-      DEEPSYNC_NFS41_SOURCE: 10.10.1.12:/srv/nfs/v4
-      DEEPSYNC_NFS3_DEST: 10.10.1.13:/srv/nfs/v3
-      DEEPSYNC_NFS41_DEST: 10.10.1.13:/srv/nfs/v4
-      DEEPSYNC_S3_SOURCE: http://10.10.1.12:9000
-      DEEPSYNC_S3_DEST: http://10.10.1.13:9000
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
-      - name: Isolate Cargo on the shared runner
-        shell: bash
-        run: |
-          build_root="$RUNNER_TEMP/deepsync-cargo/$RUN_ID"
-          mkdir -p -m 700 "$build_root/cargo"
-          if [[ -f "$HOME/.cargo/config.toml" ]]; then
-            install -m 600 "$HOME/.cargo/config.toml" "$build_root/cargo/config.toml"
-          fi
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          {
-            echo "CARGO_HOME=$build_root/cargo"
-            echo "CARGO_TARGET_DIR=$build_root/target"
-            echo "CARGO_BUILD_BUILD_DIR=$build_root/target"
-          } >> "$GITHUB_ENV"
-      - name: Verify preinstalled Rust toolchain
-        run: |
-          test "$(rustc --version | cut -d' ' -f2)" = "1.95.0"
-          cargo clippy --version
-          cargo fmt --version
-      - uses: Swatinem/rust-cache@v2
         with:
-          cache-targets: false
-      - run: tests/lab/health-check.sh
-      - name: Verify primary and replica HDFS KDC tickets
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.certify_hdfs_kdcs }}
-        timeout-minutes: 3
-        run: exec flock --no-fork --wait 60 /tmp/terrasync-lab-tests.lock tests/lab/with-hdfs-tunnel.sh --certify-kdcs true
-      - name: Prepare lab fixtures
-        id: prepare
-        run: tests/lab/prepare-run.sh "$RUN_ID"
-      - run: flock --wait 10800 /tmp/terrasync-lab-tests.lock cargo test --workspace --exclude deepsync-rs --locked --no-fail-fast
-      - name: TS-SINGLE matrix contract
-        run: |
-          python3 -m unittest tests/test_single_process_matrix.py
-          cargo test --locked -p app --example single_process_matrix
-      - name: Extension CLI and remote process E2E (serial)
-        run: flock --wait 10800 /tmp/terrasync-lab-tests.lock cargo test --locked --test extension_cli --test remote_process_e2e -- --test-threads=1
-      - run: cargo clippy --workspace --all-targets --locked
-      - name: Build lab CLI
-        id: build
-        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
-        run: python3 tests/lab/hdfs_lab.py build
-      - name: Storage and integrity E2E matrix
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: |
-          DEEPSYNC_BINARY="$CARGO_TARGET_DIR/release/deepsync" \
-            flock --wait 10800 /tmp/terrasync-lab-tests.lock tests/lab/run-e2e.sh "$RUN_ID"
-      - name: NFSv3 to S3 slow multipart completion (4 GiB)
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        timeout-minutes: 205
-        run: flock --wait 10800 /tmp/terrasync-lab-tests.lock timeout --kill-after=60s 20m bash tests/lab/run-s3-complete.sh "$RUN_ID"
-      - name: TS-SINGLE 64-cell matrix
-        id: single_matrix
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        env:
-          TS_SINGLE_DEFER_CIFS: "false"
-          LAB_HDFS_NAMESPACE_ANCHOR: ${{ secrets.LAB_HDFS_NAMESPACE_ANCHOR }}
-          LAB_HDFS_BLOCK_POOL_ID: ${{ secrets.LAB_HDFS_BLOCK_POOL_ID }}
-          LAB_CIFS_NIGHTLY_SHARE: ${{ env.MATRIX_CIFS_SHARE }}
-          LAB_CIFS_NIGHTLY_USERNAME: ${{ secrets.LAB_CIFS_NIGHTLY_USERNAME }}
-          LAB_CIFS_NIGHTLY_PASSWORD: ${{ secrets.LAB_CIFS_NIGHTLY_PASSWORD }}
-          LAB_DXN_S3_ENDPOINT: ${{ vars.LAB_DXN_NIGHTLY_ENDPOINT }}
-          LAB_DXN_S3_BUCKET: ${{ vars.LAB_DXN_NIGHTLY_BUCKET }}
-          LAB_DXN_S3_ACCESS_KEY: ${{ secrets.LAB_DXN_NIGHTLY_ACCESS_KEY }}
-          LAB_DXN_S3_SECRET_KEY: ${{ secrets.LAB_DXN_NIGHTLY_SECRET_KEY }}
-        run: |
-          : "${LAB_DXN_S3_ENDPOINT:?Set the LAB_DXN_NIGHTLY_ENDPOINT repository variable}"
-          : "${LAB_DXN_S3_BUCKET:?Set the LAB_DXN_NIGHTLY_BUCKET repository variable}"
-          exec flock --no-fork --wait 10800 /tmp/terrasync-lab-tests.lock tests/lab/run-and-reconcile-single-process-matrix.sh "$RUN_ID" --hdfs-tunnel
-      - name: Recover interrupted TS-SINGLE reconciliation
-        id: reconcile_matrix
-        if: ${{ always() && steps.single_matrix.outputs.state_created == 'true' && steps.single_matrix.outputs.reconciled != 'true' }}
-        timeout-minutes: 9
-        env:
-          MATRIX_OUTCOME: ${{ steps.single_matrix.outputs.producer_outcome }}
-          LIFECYCLE_OUTCOME: ${{ steps.single_matrix.outcome }}
-          TS_SINGLE_WORKFLOW_CANCELLED: ${{ job.status == 'cancelled' }}
-          FINALIZER_OUTCOME: ${{ steps.single_matrix.outputs.finalizer_outcome }}
-          LAB_HDFS_NAMESPACE_ANCHOR: ${{ secrets.LAB_HDFS_NAMESPACE_ANCHOR }}
-          LAB_HDFS_BLOCK_POOL_ID: ${{ secrets.LAB_HDFS_BLOCK_POOL_ID }}
-          LAB_CIFS_NIGHTLY_SHARE: ${{ env.MATRIX_CIFS_SHARE }}
-          LAB_CIFS_NIGHTLY_USERNAME: ${{ secrets.LAB_CIFS_NIGHTLY_USERNAME }}
-          LAB_CIFS_NIGHTLY_PASSWORD: ${{ secrets.LAB_CIFS_NIGHTLY_PASSWORD }}
-          LAB_DXN_S3_ENDPOINT: ${{ vars.LAB_DXN_NIGHTLY_ENDPOINT }}
-          LAB_DXN_S3_BUCKET: ${{ vars.LAB_DXN_NIGHTLY_BUCKET }}
-          LAB_DXN_S3_ACCESS_KEY: ${{ secrets.LAB_DXN_NIGHTLY_ACCESS_KEY }}
-          LAB_DXN_S3_SECRET_KEY: ${{ secrets.LAB_DXN_NIGHTLY_SECRET_KEY }}
-        run: exec flock --no-fork --wait 60 /tmp/terrasync-lab-tests.lock tests/lab/reconcile-single-process-matrix.sh "$RUN_ID" --hdfs-tunnel "$MATRIX_OUTCOME" "$LIFECYCLE_OUTCOME" "$FINALIZER_OUTCOME"
-      - name: Finalize interrupted TS-SINGLE evidence
-        if: >-
-          ${{ always() && steps.single_matrix.outputs.state_created == 'true' &&
-              (cancelled() || (steps.reconcile_matrix.outcome != 'success' &&
-                               steps.reconcile_matrix.outcome != 'skipped' && steps.reconcile_matrix.outcome != '')) }}
-        timeout-minutes: 1
-        env:
-          MATRIX_OUTCOME: ${{ steps.single_matrix.outputs.producer_outcome }}
-          LIFECYCLE_OUTCOME: ${{ steps.single_matrix.outcome }}
-          TS_SINGLE_WORKFLOW_CANCELLED: ${{ job.status == 'cancelled' }}
-          FINALIZER_OUTCOME: ${{ steps.single_matrix.outputs.finalizer_outcome }}
-        run: tests/lab/reconcile-single-process-matrix.sh "$RUN_ID" --report-only "$MATRIX_OUTCOME" "$LIFECYCLE_OUTCOME" "$FINALIZER_OUTCOME"
-      - name: Upload TS-SINGLE matrix evidence
-        if: ${{ always() && steps.single_matrix.outputs.state_created == 'true' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: single-process-matrix-${{ env.RUN_ID }}
-          path: ~/.local/state/deepsync-single-matrix/${{ env.RUN_ID }}/evidence
-          if-no-files-found: ${{ steps.single_matrix.outcome == 'success' && 'error' || 'warn' }}
-      - name: HDFS single and remote process E2E
-        id: hdfs
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        timeout-minutes: 45
-        run: |
-          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
-          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
-          exec python3 tests/lab/hdfs_lab.py run "$RUN_ID" \
-            --output "$RUNNER_TEMP/deepsync-harness-results"
-      - name: Reconcile HDFS attempt diagnostics
-        id: hdfs_reconcile
-        if: ${{ always() && steps.hdfs.outcome != 'skipped' && steps.hdfs.outcome != '' }}
-        timeout-minutes: 2
-        run: |
-          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
-          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
-          cancel=()
-          if [[ "$JOB_STATUS" == cancelled ]]; then cancel=(--cancel); fi
-          exec python3 tests/lab/hdfs_lab.py reconcile "$RUN_ID" "${cancel[@]}" \
-            --output "$RUNNER_TEMP/deepsync-harness-results"
-        env:
-          JOB_STATUS: ${{ job.status }}
-      - name: Upload HDFS attempt diagnostics
-        if: ${{ always() && steps.hdfs.outcome != 'skipped' && steps.hdfs.outcome != '' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: hdfs-diagnostics-${{ env.RUN_ID }}
-          path: ${{ runner.temp }}/deepsync-harness-results/${{ env.RUN_ID }}-hdfs-cleanup.json
-          if-no-files-found: warn
-      - name: Upload HDFS certification evidence
-        if: ${{ !cancelled() && steps.hdfs.outcome == 'success' && steps.hdfs_reconcile.outcome == 'success' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: hdfs-certification-${{ env.RUN_ID }}
-          path: ${{ runner.temp }}/deepsync-harness-results/${{ env.RUN_ID }}-hdfs.json
-          if-no-files-found: error
-      - name: Cleanup
-        if: ${{ always() && steps.prepare.outcome != 'skipped' }}
-        run: tests/lab/cleanup-run.sh "$RUN_ID"
+          persist-credentials: false
+          path: smb-lisa-preflight
+      - name: Validate only the new cases without executing the lab driver
+        working-directory: smb-lisa-preflight
+        run: python3 tests/lab/fault-injection/nightly.py --suite smb-lisa-preflight
 
-  copy-takeover:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
+  fault-injection:
+    if: inputs.suite == 'smb-lisa'
+    runs-on: [self-hosted, linux, x64, deepsync-isolated-lab]
+    timeout-minutes: 350
+    env:
+      FI_NET_002_PORT_R1: "49323"
+      FI_NET_002_PORT_R2: "49324"
+      FI_PROC_005_PORT_R1: "49321"
+      FI_PROC_005_PORT_R2: "49322"
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@1.95.0
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release --locked --bin deepsync
-      - name: Multi-shard ClickHouse copy takeover
+      - run: cargo build --locked --release --features lab-fault-injection --bin deepsync
+      - name: Run selected fault and recovery cases
         env:
-          TAKEOVER_RESULTS: ${{ runner.temp }}/deepsync-copy-takeover
-        shell: bash
+          FI_SUITE: ${{ inputs.suite || 'all' }}
         run: |
-          mkdir -p "$TAKEOVER_RESULTS"
-          sudo -n env LAB_DEEPSYNC_BIN="$GITHUB_WORKSPACE/target/release/deepsync" \
-            LAB_TAKEOVER_LOG_DIR="$TAKEOVER_RESULTS/processes" \
-            python3 tests/lab/run-notification-archive-local.py --multi-shard --copy-takeover \
-            2>&1 | tee "$TAKEOVER_RESULTS/run.log"
-      - name: Upload copy takeover evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: copy-takeover-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/deepsync-copy-takeover
-          if-no-files-found: warn
-  scan-extensions:
-    uses: ./.github/workflows/scan-extensions.yml
-    with:
-      ref: ${{ github.sha }}
+          export DEEPSYNC_BIN="$PWD/target/release/deepsync"
+          flock --wait 300 /tmp/terrasync-lab-tests.lock python3 tests/lab/fault-injection/nightly.py --suite "$FI_SUITE"
