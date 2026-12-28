@@ -20,3 +20,9 @@ runner 预置 LISA_FI_DRIVER 可执行文件路径。调用 DRIVER prepare|run|r
 驱动使用同一观察者的单调时钟，时间字段单位为毫秒。网络故障及断电扫描记录 injected_ms、detected_ms、recovered_or_stopped_ms，后两段分别判定。执行节点断电、整集群断电及 FI_PWR-FSCAN 返回 job_id、execution、resume_ms 和 interruption 对象。对象中 job_id 与恢复轮相同，execution 必须不同，记录 progress、exit_observed、exit_ms、snapshot_ms。扫描另存 delete_detection_started、generation_before、generation_at_snapshot、checkpoint、durable_rows。整集群离线时由外部记录退出，服务恢复后、任务重启前采集快照。S3 驱动返回 run_prefix、list_operation、upload_pages（逐页保留 Prefix、Uploads、IsTruncated、请求及下一页的 KeyMarker 和 UploadIdMarker，空列表显式写 []），必须遍历本轮前缀所有 ListMultipartUploads 页。
 
 双进程使用 cargo build --locked --features lab-fault-injection --bin deepsync。runner 临时监听回环地址，仅向 Sender 设置 LAB_REMOTE_CALLBACK_PORT，实收请求保存为 callback.jsonl。普通构建不读取该变量。缺失恢复终报时验收失败。
+
+## 证据完整性
+
+- 所有扫描 manifest 都必须给出注入、识别和恢复或停止时间。恢复前后的 execution 均为非空字符串。首次扫描确实没有代次时，只有两次独立查询都确认不存在，才允许两个代次字段为 null，同时提供 confirmed_absent_before 和 confirmed_absent_at_snapshot 为 true。查询失败不能声明不存在。
+- LiSA 电源场景由带外观察者记录 power_windows，每个受影响节点提供 node、off_ms、on_ms。三节点断电区间必须有共同交集，全部上电后才能复跑。单节点提供 executor_node、probe_ms 和 degraded_write_ok，启动前关机另给 task_started_ms。写入探针和降级启动须落在下电区间。restore 按实际副本检查结果返回 healthy_replica_nodes，要求覆盖 0、1、2。
+- ListMultipartUploads 不设 Delimiter，保留原始 CommonPrefixes，出现未展开分组即失败。HTTP 回调按作业、轮次、尝试和序号核验，同序号仅接受完全一致的重投，最后一批必须交付完整终报。

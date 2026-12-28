@@ -39,29 +39,48 @@ def capture(directory):
 
 
 def verify(reports, first, second, partition):
+    identities = {}
+    batches = {}
     finals = {}
+    errors = {}
     for report in reports:
         job = report["job_id"]
         if job not in (first, second):
             raise ValueError("unexpected callback job")
         identity = report["callback_identity"]
-        if not identity["round_id"] or not identity["attempt_id"]:
-            raise ValueError("missing callback identity")
+        attempt = (identity["round_id"], identity["attempt_id"])
+        if not all(attempt) or identities.setdefault(job, attempt) != attempt:
+            raise ValueError("missing or changed callback identity")
+        sequence = identity["sequence"]
+        if type(sequence) is not int or sequence < 0:
+            raise ValueError("invalid callback sequence")
+        key = (job, sequence)
+        if key in batches:
+            if batches[key] != report:
+                raise ValueError("conflicting callback retry")
+            continue
+        batches[key] = report
         if report["is_final"]:
-            finals[job] = report
-    success = finals[second]
-    if (not success["diagnostics_complete"] or success["task_error_count"] != 0
-            or success["detail"]["error_count"] != 0 or not success["callback_identity"]):
-        raise ValueError("invalid resume report")
+            expected = int(partition and job == first)
+            if report["task_error_count"] != expected or report["detail"]["error_count"] != 0:
+                raise ValueError("wrong terminal counts")
+            finals.setdefault(job, []).append(sequence)
+        for event in (report.get("diagnostics") or {}).get("events", []):
+            if (job != first or not partition or event["code"] != "Copy"
+                    or "QUIC connection closed" not in event["message"]
+                    or (event["round_id"], event["attempt_id"]) != attempt
+                    or not event["event_id"] or errors.setdefault(event["event_id"], event) != event):
+                raise ValueError("unexpected callback diagnostic")
+
+    for job in ([first, second] if partition else [second]):
+        sequences = finals[job]
+        last = max(sequences)
+        if (last != max(seq for owner, seq in batches if owner == job)
+                or batches[job, last]["diagnostics_complete"] is not True
+                or any(batches[job, seq]["diagnostics_complete"] for seq in sequences if seq != last)):
+            raise ValueError("incomplete or conflicting terminal callback")
     if partition:
-        failed = finals[first]
-        if failed["task_error_count"] != 1 or not failed["callback_identity"]:
-            raise ValueError("missing partition task error")
-        events = [event for report in reports if report["job_id"] == first
-                  for event in (report.get("diagnostics") or {}).get("events", [])]
-        if not any(event["code"] == "Copy" and "QUIC connection closed" in event["message"]
-                   and all(event[k] == failed["callback_identity"][k] for k in ("attempt_id", "round_id"))
-                   for event in events):
-            raise ValueError("missing QUIC error detail")
+        if len(errors) != 1 or identities[first] == identities[second]:
+            raise ValueError("expected one QUIC diagnostic and distinct attempts")
     elif first in finals:
         raise ValueError("unexpected terminal callback before SIGKILL")

@@ -35,15 +35,26 @@ def require(ok, field):
         raise ValueError(field)
 
 
+def valid_id(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
 def verify_interruption(data, scan):
     before = data["interruption"]
-    require(before["execution"] and before["execution"] != data["execution"]
-            and before["job_id"] == data["job_id"] and data["job_id"]
+    require(valid_id(before["execution"]) and valid_id(data["execution"])
+            and before["execution"] != data["execution"]
+            and before["job_id"] == data["job_id"] and valid_id(data["job_id"])
             and before["exit_observed"] is True and 0 < before["progress"] < 1
             and before["exit_ms"] <= before["snapshot_ms"] < data["resume_ms"],
             "interruption evidence")
     if scan:
+        generation = before["generation_before"]
+        # A fresh scan may have no published generation. Require explicit read evidence.
+        require((type(generation) is int and generation >= 0) or valid_id(generation)
+                or (generation is None and before.get("confirmed_absent_before") is True
+                    and before.get("confirmed_absent_at_snapshot") is True), "generation evidence")
         require(before["delete_detection_started"] is False
+                and type(generation) is type(before["generation_at_snapshot"])
                 and before["generation_before"] == before["generation_at_snapshot"]
                 and 0 <= before["checkpoint"] <= before["durable_rows"], "scan snapshot")
 
@@ -63,6 +74,7 @@ def verify_uploads(data):
     marker = (None, None)
     seen = set()
     for index, page in enumerate(pages):
+        require(not page.get("Delimiter") and not page.get("CommonPrefixes"), "grouped listing")
         require(page["Prefix"] == prefix and page["Uploads"] == [], "incomplete upload")
         require((page.get("KeyMarker") or None, page.get("UploadIdMarker") or None) == marker
                 and marker not in seen, "pagination gap")
@@ -74,6 +86,35 @@ def verify_uploads(data):
             require(marker[0], "missing next key")
 
 
+def verify_power(case, data):
+    cluster = case.get("fault") == "cluster-power"
+    expected = [0, 1, 2] if cluster else [case["node"]]
+    windows = data["power_windows"]
+    require(sorted(data["offline"]) == expected == sorted(w["node"] for w in windows),
+            "power targets")
+    start = max(w["off_ms"] for w in windows)
+    end = min(w["on_ms"] for w in windows)
+    require(0 <= start < end, "no simultaneous outage")
+    if cluster:
+        require(data["rerun"] is True and data["resume_ms"] >= max(w["on_ms"] for w in windows),
+                "restart before power restoration")
+    else:
+        executor = data["executor_node"]
+        require(data["role"] == case["role"] and executor in range(3)
+                and (executor == case["node"]) == (case["role"] == "executor"), "executor role")
+        require(start <= data["probe_ms"] < end and data["degraded_write_ok"] is True,
+                "degraded write")
+        if case["role"] == "before-start":
+            require(start <= data["task_started_ms"] < end, "startup window")
+
+
+def verify_restore(case, result):
+    require(result["healthy"] is True, "health")
+    if case.get("fault") in ("node-power", "cluster-power") or (
+            case.get("manifest", {}).get("id") == "FI_PWR-FSYNC_NFS3_LOC-0001"):
+        require(sorted(result["healthy_replica_nodes"]) == [0, 1, 2], "replica health")
+
+
 def verify(case, data):
     if "manifest" in case:
         spec = case["manifest"]
@@ -82,9 +123,13 @@ def verify(case, data):
             require(data["checks"][check] is True, check)
         if spec["id"] == "FI_PWR-FSCAN_NFS3-0001":
             verify_interruption(data, True)
+        if spec["keywords"]["phase"].startswith("scan."):
             budget = spec["budget"]
             verify_timing(data, engine.parse_duration(budget["detect"]) * 1000,
                           engine.parse_duration(budget["scan_recovery_window"]) * 1000)
+        if spec["id"] == "FI_PWR-FSYNC_NFS3_LOC-0001":
+            require(len(data["offline"]) == 1 and data["offline"][0] in range(3), "offline node")
+            verify_power(dict(role="before-start", node=data["offline"][0]), data)
         if "CIFS_S3" in spec["id"]:
             verify_uploads(data)
         return
@@ -99,10 +144,8 @@ def verify(case, data):
         require(data["injected"] == fault and data["hits"] > 0, "fault")
         if case.get("role") != "before-start":
             require(0 < data["progress"] < 1, "trigger")
-        if fault == "node-power":
-            require(data["offline"] == [case["node"]] and data["role"] == case["role"], "node")
-        if fault == "cluster-power":
-            require(sorted(data["offline"]) == [0, 1, 2] and data["rerun"], "restart")
+        if fault in ("node-power", "cluster-power"):
+            verify_power(case, data)
         if fault == "cluster-power" or case.get("role") == "executor":
             verify_interruption(data, phase.startswith("scan"))
         if fault.endswith("loss"):
@@ -148,7 +191,7 @@ def isolated(driver, case):
             verify(case, call("run", 1800))
         finally:
             try:
-                require(call("restore", 1200)["healthy"] is True, "health")
+                verify_restore(case, call("restore", 1200))
             except Exception as exc:
                 raise RuntimeError("restore failed, stop suite and recover lab") from exc
 

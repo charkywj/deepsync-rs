@@ -355,6 +355,18 @@ def budget_left(deadline, limit=None):
     return min(seconds, limit) if limit is not None else seconds
 
 
+def reap(process):
+    try:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        process.wait(timeout=10)
+        return "SIGKILL"
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return f"reap failed pid={process.pid}: {exc}"
+
+
 def execute_steps(case: Case, variables: Dict[str, str], evidence_dir: Path, deadline: float) -> List[Dict[str, Any]]:
     results: List[Dict[str, Any]] = []
     spawned: Dict[str, Dict[str, Any]] = {}
@@ -403,15 +415,7 @@ def execute_steps(case: Case, variables: Dict[str, str], evidence_dir: Path, dea
                             elif expect.get("nonzero") and code == 0:
                                 record.update(status="failed", detail="期望非零退出码,实际 0")
                         except subprocess.TimeoutExpired:
-                            try:
-                                os.killpg(process.pid, signal.SIGKILL)
-                            except ProcessLookupError:
-                                pass
-                            try:
-                                process.wait(timeout=10)
-                            except subprocess.TimeoutExpired:
-                                pass
-                            record.update(status="failed", detail=f"进程 {within}s 内未退出(疑似 hang),已 SIGKILL")
+                            record.update(status="failed", detail=f"timeout {within}s: {reap(process)}")
                 elif kind == "hook":
                     args = deep_resolve(step.get("args", {}), variables)
                     if step.get("trigger") is not None:
@@ -438,12 +442,7 @@ def execute_steps(case: Case, variables: Dict[str, str], evidence_dir: Path, dea
         for target in spawned.values():
             process = target["process"]
             if process.poll() is None:
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                process.wait(timeout=10)
-                results.append(dict(name="reap", status="failed", detail="uncollected workload"))
+                results.append(dict(name="reap", status="failed", detail=reap(process)))
     return results
 
 

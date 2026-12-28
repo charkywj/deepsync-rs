@@ -49,7 +49,7 @@ class Contracts(unittest.TestCase):
                     callback=report, ch_report=report, expected_errors=[], expected_rows=["a"],
                     ch_rows=["a"], committed=True, premature_commit=False, premature_delete=False,
                     checkpoint=1, injected="cluster-power", hits=1, progress=0.4, offline=[0,1,2],
-                    rerun=True, resume_ms=3, interruption=before)
+                    rerun=True, power_windows=[dict(node=i, off_ms=0, on_ms=2) for i in range(3)], resume_ms=3, interruption=before)
         n.verify(case, data)
         for change in [dict(execution="new"), dict(delete_detection_started=True),
                        dict(generation_at_snapshot=6), dict(snapshot_ms=3), dict(checkpoint=2)]:
@@ -77,7 +77,8 @@ class Contracts(unittest.TestCase):
         first = dict(page, IsTruncated=True, NextKeyMarker="run/a", NextUploadIdMarker="id")
         last = dict(page, KeyMarker="run/a", UploadIdMarker="id")
         n.verify(case, dict(data, upload_pages=[first, last]))
-        for pages in [[], [first], [first, page], [dict(page, Prefix="wrong/")],
+        for pages in [[], [dict(page, CommonPrefixes=[{"Prefix":"run/nested/"}])],
+                      [dict(page, Delimiter="/")], [first], [first, page], [dict(page, Prefix="wrong/")],
                       [first, dict(last, Uploads=["retry-id"])]]:
             with self.assertRaises(ValueError):
                 n.verify(case, dict(data, upload_pages=pages))
@@ -99,7 +100,7 @@ class Contracts(unittest.TestCase):
     def test_remote_requires_http(self):
         import remote_callback as rc
         success = dict(job_id="two", is_final=True, diagnostics_complete=True,
-                       task_error_count=0, detail=dict(error_count=0), callback_identity={"round_id":2, "attempt_id":"a"})
+                       task_error_count=0, detail=dict(error_count=0), callback_identity={"round_id":2, "attempt_id":"a", "sequence":1})
         rc.verify([success], "one", "two", False)
         with self.assertRaises(KeyError):
             rc.verify([], "one", "two", False)
@@ -116,7 +117,7 @@ class Contracts(unittest.TestCase):
             with rc.capture(path) as port:
                 body = dict(job_id="second", is_final=True, diagnostics_complete=True,
                             task_error_count=0, detail=dict(error_count=0),
-                            callback_identity=dict(round_id="r",attempt_id="a"))
+                            callback_identity=dict(round_id="r",attempt_id="a",sequence=1))
                 with urllib.request.urlopen(f"http://127.0.0.1:{port}/callback",
                                             n.json.dumps(body).encode(), timeout=2) as response:
                     self.assertEqual(204, response.status)
@@ -148,3 +149,82 @@ class Contracts(unittest.TestCase):
                 (path / "transport").write_text(f"{timestamp} transport::quic connection lost")
                 result = n.engine.run_hook("verify-fault-detection", args, path, {}, 5, "check.log")
                 self.assertEqual(status, result["status"], result)
+
+    def test_empty_identity_and_unknown_generation(self):
+        before = dict(job_id="job", execution="old", progress=.4, exit_observed=True,
+                      exit_ms=1, snapshot_ms=2, generation_before=None, generation_at_snapshot=None,
+                      delete_detection_started=False, checkpoint=0, durable_rows=0)
+        data = dict(job_id="job", execution="new", resume_ms=3, interruption=before)
+        with self.assertRaises(ValueError):
+            n.verify_interruption(data, True)
+        before.update(confirmed_absent_before=True, confirmed_absent_at_snapshot=True)
+        n.verify_interruption(data, True)
+        for identity in (None, "", "  "):
+            with self.assertRaises(ValueError):
+                n.verify_interruption(dict(data, execution=identity), True)
+
+    def test_both_scan_manifests_require_timing(self):
+        for name in ("FI_NET-FSCAN_NFS3-0001", "FI_RPC-ISCAN_NFS3-0001"):
+            spec = next(c.raw for c in n.engine.load_cases() if c.id == name)
+            data = dict(id=name, checks=dict.fromkeys(spec["keywords"]["verify"], True))
+            with self.assertRaises(KeyError):
+                n.verify(dict(manifest=spec), data)
+            data.update(injected_ms=0, detected_ms=30000, recovered_or_stopped_ms=33000)
+            n.verify(dict(manifest=spec), data)
+            with self.assertRaises(ValueError):
+                n.verify(dict(manifest=spec), dict(data, recovered_or_stopped_ms=33001))
+
+    def test_callback_conflicts_and_retries(self):
+        import remote_callback as rc
+        identity = dict(round_id="r", attempt_id="a")
+        event = dict(identity, event_id="e", code="Copy", message="QUIC connection closed")
+        fault = dict(job_id="one", is_final=True, diagnostics_complete=False,
+                     task_error_count=1, detail=dict(error_count=0),
+                     callback_identity=dict(identity, sequence=1), diagnostics=dict(events=[event]))
+        final = dict(fault, diagnostics=None, diagnostics_complete=True,
+                     callback_identity=dict(identity, sequence=2))
+        success = dict(final, job_id="two", task_error_count=0,
+                       callback_identity=dict(round_id="s", attempt_id="b", sequence=1))
+        def verify(*reports):
+            rc.verify(reports, "one", "two", True)
+        verify(fault, final, fault, success, success)
+        for bad in [(fault, success), (fault, final, dict(success, task_error_count=1), success),
+                    (dict(fault, detail=dict(error_count=99)), final, success),
+                    (fault, dict(final, callback_identity=dict(identity, sequence=2, attempt_id="x")), success),
+                    (fault, final, dict(final, diagnostics_complete=False), success)]:
+            with self.assertRaises(ValueError):
+                verify(*bad)
+
+    def test_power_windows_and_health(self):
+        cluster = dict(fault="cluster-power")
+        data = dict(offline=[0,1,2], rerun=True, resume_ms=8,
+                    power_windows=[dict(node=i, off_ms=i*2, on_ms=i*2+1) for i in range(3)])
+        with self.assertRaises(ValueError):
+            n.verify_power(cluster, data)
+        single = dict(fault="node-power", role="peer", node=1)
+        data = dict(offline=[1], power_windows=[dict(node=1, off_ms=1, on_ms=4)], role="peer",
+                    executor_node=0, probe_ms=2, degraded_write_ok=True)
+        n.verify_power(single, data)
+        for change in [dict(executor_node=1), dict(probe_ms=4), dict(degraded_write_ok=False)]:
+            with self.assertRaises(ValueError):
+                n.verify_power(single, {**data, **change})
+        for case in (single, cluster):
+            n.verify_restore(case, dict(healthy=True, healthy_replica_nodes=[0,1,2]))
+            with self.assertRaises(ValueError):
+                n.verify_restore(case, dict(healthy=True, healthy_replica_nodes=[0,1]))
+
+    def test_reap_continues_after_timeout(self):
+        import time
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        processes = [Mock(pid=i) for i in (123, 124)]
+        for proc in processes:
+            proc.poll.return_value = None
+        processes[0].wait.side_effect = n.subprocess.TimeoutExpired("test", 10)
+        case = SimpleNamespace(steps=[dict(kind="spawn", name=str(i), command=["test"]) for i in range(2)])
+        with n.tempfile.TemporaryDirectory() as work, patch("os.killpg") as kill, \
+             patch("subprocess.Popen", side_effect=processes):
+            results = n.engine.execute_steps(case, {"WORK_DIR":work}, n.Path(work), time.monotonic()+5)
+        self.assertEqual(kill.call_count, 2)
+        self.assertIn("reap failed", results[-2]["detail"])
+        processes[1].wait.assert_called_once()
