@@ -150,6 +150,11 @@ def verify(case, data, fixture=None):
             require(0 < data["progress"] < 1, "trigger")
         if fault in ("node-power", "cluster-power"):
             verify_power(case, data)
+        if fault == "node-power" and case["role"] == "before-start":
+            # A healthy rerun cannot establish that the degraded start succeeded.
+            require(valid_id(data["degraded_execution"])
+                    and data["degraded_execution"] == data["execution"]
+                    and data["degraded_exit_code"] == 0, "degraded execution")
         if fault == "cluster-power" or case.get("role") == "executor":
             verify_interruption(data, phase.startswith("scan"))
         if fault.endswith("loss"):

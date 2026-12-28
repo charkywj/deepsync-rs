@@ -59,6 +59,23 @@ class Contracts(unittest.TestCase):
         with self.assertRaises(KeyError):
             n.verify(case, data)
 
+    def test_healthy_retry_cannot_mask_failed_degraded_start(self):
+        case = dict(phase="scan.full", path="smb-rs->local", fault="node-power",
+                    role="before-start", node=2)
+        report = dict(execution="first", errors=[], error_count=0)
+        data = dict(case=case, client="smb-rs", execution="first", degraded_execution="first",
+                    degraded_exit_code=0, callback=report, ch_report=report, expected_errors=[],
+                    expected_rows=["file"], ch_rows=["file"], committed=True,
+                    premature_commit=False, premature_delete=False, checkpoint=1,
+                    injected="node-power", hits=1, offline=[2], role="before-start",
+                    power_windows=[dict(node=2, off_ms=1, on_ms=10)], task_started_ms=2,
+                    executor_node=0, probe_ms=3, degraded_write_ok=True)
+        n.verify(case, data)
+        for bad in [dict(degraded_exit_code=101), dict(degraded_execution=""),
+                    dict(degraded_execution="failed-attempt")]:
+            with self.assertRaisesRegex(ValueError, "degraded execution"):
+                n.verify(case, {**data, **bad})
+
     def test_independent_budgets(self):
         data = dict(injected_ms=0, detected_ms=30000, recovered_or_stopped_ms=33000)
         n.verify_timing(data, 30000, 3000)
