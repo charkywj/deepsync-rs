@@ -1496,4 +1496,78 @@ mod tests {
         assert!(matches!(added.as_slice(), [ScanFinalEvent::Added(_)]));
         Ok(())
     }
+
+    #[test]
+    fn swapped_paths_follow_their_handles_even_after_partial_replay() -> Result<()> {
+        let a = row("a")?;
+        let mut b = row("b")?;
+        b.file_handle = Some("second-object".into());
+        let mut at_a = b.clone();
+        at_a.relative_path = a.relative_path.clone();
+        let mut at_b = a.clone();
+        at_b.relative_path = b.relative_path.clone();
+        let mut active = counts(&a, 1);
+        active.extend(counts(&b, 1));
+        for candidates in [vec![at_a.clone(), at_b.clone()], vec![at_b.clone(), at_a.clone()]] {
+            for (remaining, recorded) in [
+                (vec![a.clone(), b.clone()], vec![]),
+                (vec![b.clone()], vec![history(&at_b, "rename", Some("a"))]),
+            ] {
+                let events = resolve_final_events(remaining, candidates.clone(), &recorded, &active)?;
+                assert_eq!(events.len(), 2);
+                for (from, dest) in [("a", &at_b), ("b", &at_a)] {
+                    assert!(events.iter().any(|event| matches!(
+                        event, ScanFinalEvent::Renamed { from_path, to, .. }
+                        if from_path == from && to.relative_path == dest.relative_path && to.file_handle == dest.file_handle
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_new_file_at_the_old_name_does_not_consume_the_move() -> Result<()> {
+        let old = row("source")?;
+        let moved = row("destination")?;
+        let mut replacement = row("source")?;
+        replacement.file_handle = None;
+        for candidates in [
+            vec![replacement.clone(), moved.clone()],
+            vec![moved.clone(), replacement.clone()],
+        ] {
+            let events = resolve_final_events(vec![old.clone()], candidates, &[], &counts(&moved, 1))?;
+            assert_eq!(events.len(), 2);
+            assert!(events.iter().any(|event| matches!(
+                event, ScanFinalEvent::Added(to) if to.relative_path == "source" && to.file_handle.is_none()
+            )));
+            assert!(events.iter().any(|event| matches!(
+                event, ScanFinalEvent::Renamed { from_path, to, .. }
+                if from_path == "source" && to.relative_path == "destination"
+            )));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn replayed_rename_suppresses_deletion_only_for_its_source_version() -> Result<()> {
+        let mut source = row("source")?;
+        source.version_id = "v1".into();
+        let mut other = source.clone();
+        other.version_id = "v2".into();
+        other.file_handle = None;
+        let mut moved = source.clone();
+        moved.relative_path = "destination".into();
+        let recorded = [history(&moved, "rename", Some("source"))];
+        let events = resolve_final_events(vec![source, other], vec![moved], &recorded, &FxHashMap::default())?;
+        assert_eq!(events.len(), 2);
+        assert!(events.iter().any(|event| matches!(
+            event, ScanFinalEvent::Renamed { from_path, from_version, to }
+            if from_path == "source" && from_version == "v1" && to.relative_path == "destination"
+        )));
+        assert!(events.iter().any(|event| matches!(
+            event, ScanFinalEvent::Deleted(item) if item.relative_path == "source" && item.version_id == "v2"
+        )));
+        Ok(())
+    }
 }

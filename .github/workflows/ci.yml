@@ -22,10 +22,11 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked
       - name: Workspace tests with isolated callback spool check
         run: |
-          # 512 条明细和清单共用 200 ms 收尾预算，单独运行以免并行测试抢占写盘线程。
+          # 两个暂存用例均依赖 200 ms 的 I/O 预算，避免并行测试抢占写盘线程。
           spool_test=consumer::stats::delivery::tests::rejected_remote_final_preserves_files_after_consumer_drop
-          cargo test --workspace --exclude deepsync-rs --locked --lib -- --exact "$spool_test"
-          cargo test --workspace --exclude deepsync-rs --locked --no-fail-fast -- --exact --skip "$spool_test"
+          stalled_test=consumer::stats::diagnostics::tests::direct_callback_stalled_spool_keeps_prefix_and_allows_cancelled_final
+          cargo test --workspace --exclude deepsync-rs --locked --lib -- --exact "$spool_test" "$stalled_test" --test-threads=1
+          cargo test --workspace --exclude deepsync-rs --locked --no-fail-fast -- --exact --skip "$spool_test" --skip "$stalled_test"
       - name: CLI and remote process E2E (serial)
         run: cargo test --locked --test selection_cli --test deletion_cli --test extension_cli --test remote_process_e2e -- --test-threads=1
 

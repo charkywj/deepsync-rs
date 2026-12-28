@@ -479,8 +479,14 @@ HTTP proxy. Rust 1.95.0 with Clippy and rustfmt must be preinstalled; nightly
 sets `RUSTUP_TOOLCHAIN=1.95.0` and verifies it instead of downloading tools at
 runtime.
 
-The DXN-1 matrix uses the dedicated NFSv4.0 export `/deepsync_nightly`
+The DXN matrix uses the NFSv4.0 export `10.128.135.141:/labenv-nfs`
 and private unversioned bucket `deepsync-rs-nightly-dxn` at `10.131.7.201:8184`.
+The runner must be authorized by the NFS export client allowlist. NFSv4.0
+uses the runner's numeric UID/GID and a separate `ci-<uid>/<run-id>/single-process-matrix`
+directory so root squashing does not change the local fixture owner's identity.
+Before the first NFSv4.0 cell the producer records the export and AUTH_SYS identity.
+Reconciliation checks that record, removes only `ci-<uid>/<run-id>`, and verifies
+that a fresh lookup returns NotFound. A changed export or identity blocks deletion.
 The full `TS-SINGLE` matrix reads the dedicated CIFS identity from
 `LAB_CIFS_NIGHTLY_USERNAME` and `LAB_CIFS_NIGHTLY_PASSWORD`. Nightly and Release
 validation bind these Actions secrets to the matrix and its recovery step. The DXN profile
@@ -683,7 +689,14 @@ HEAD and the resolved data-mover commit from the lockfile before building, then
 checks the source again after building and before finishing. A dirty source
 report has no exact commit and cannot pass validation.
 
-The CIFS profile pins the `deepsync_nightly` share at source `10.128.61.102`
+Upstream Nightly keeps `deepsync_nightly`. The `charkywj/deepsync-rs` fork sets `LAB_CIFS_NIGHTLY_SHARE=ds_fork_ci` in both the
+matrix and recovery steps. Its separate 2 GiB volume has no NFS export rules,
+disables symlinks on the share and grants access only to the configured test
+account. Keep the same share and identity for the entire run, including retries.
+The driver rejects other shares and mismatched identities. The DXN S3 endpoint
+and bucket come from the fork's Actions variables.
+
+With no share override, the CIFS profile pins the `deepsync_nightly` share at source `10.128.61.102`
 and destination `10.128.61.103`. Both LIFs serve the same private namespace.
 Keep the UNIX volume root owned by UID/GID 32001 with mode 0700, restrict the
 share ACL to `USMP_TEST\dsnightly`, and keep `unix_symlink` disabled. The client

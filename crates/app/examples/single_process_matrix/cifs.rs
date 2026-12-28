@@ -22,6 +22,9 @@ use super::diagnostic::{Cause, emit, record};
 
 const SHARE: &str = "deepsync_nightly";
 const USERNAME: &str = r"USMP_TEST\dsnightly";
+const FORK_SHARE: &str = "ds_fork_ci";
+// Pin the fork account without publishing its login in the test source.
+const FORK_USER_DIGEST: &str = "e65149404d9166ad0e2cd68f834d1a7feabe2629b95397afb82cf67e59324901";
 const MATRIX_DIR: &str = "single-process-matrix";
 
 #[derive(Debug, Error)]
@@ -142,12 +145,13 @@ impl Role {
     }
 
     fn config(self, root: Option<String>, username: String, password: String) -> Result<CifsBackendConfig, CifsError> {
-        if !username.eq_ignore_ascii_case(USERNAME) || password.trim().is_empty() {
+        let share = selected_share(&username)?;
+        if password.trim().is_empty() {
             return Err(CifsError::Credentials);
         }
         Ok(CifsBackendConfig {
             server: self.server().into(),
-            share: SHARE.into(),
+            share: share.into(),
             root,
             username,
             password,
@@ -162,6 +166,23 @@ impl Role {
         let password = env::var("LAB_CIFS_NIGHTLY_PASSWORD").map_err(|_| CifsError::Credentials)?;
         Ok(connect_backend(BackendConfig::Cifs(self.config(root, username, password)?)).await?)
     }
+}
+
+fn selected_share(username: &str) -> Result<&'static str, CifsError> {
+    match env::var("LAB_CIFS_NIGHTLY_SHARE").as_deref() {
+        Err(env::VarError::NotPresent) | Ok(SHARE) if username.eq_ignore_ascii_case(USERNAME) => Ok(SHARE),
+        Ok(FORK_SHARE)
+            if blake3::hash(username.to_ascii_lowercase().as_bytes()).to_hex().as_str() == FORK_USER_DIGEST =>
+        {
+            Ok(FORK_SHARE)
+        }
+        _ => Err(CifsError::Credentials),
+    }
+}
+
+fn selected_share_from_env() -> Result<&'static str, CifsError> {
+    let username = env::var("LAB_CIFS_NIGHTLY_USERNAME").map_err(|_| CifsError::Credentials)?;
+    selected_share(&username)
 }
 
 fn nonce(value: &str) -> bool {
@@ -217,16 +238,18 @@ enum Phase {
 #[derive(Deserialize, Serialize)]
 struct OwnedScope {
     run_id: String,
+    share: String,
     scope: String,
     token: String,
     phase: Phase,
 }
 
 impl OwnedScope {
-    fn prepare(run_id: &str, path: &Path) -> Result<(), CifsError> {
+    fn prepare(run_id: &str, path: &Path, share: &str) -> Result<(), CifsError> {
         validate_run_id(run_id)?;
         Self {
             run_id: run_id.to_owned(),
+            share: share.to_owned(),
             scope: format!("ts-matrix-{}", Uuid::new_v4().simple()),
             token: Uuid::new_v4().simple().to_string(),
             phase: Phase::Prepared,
@@ -234,10 +257,13 @@ impl OwnedScope {
         .persist(path, false)
     }
 
-    fn from_receipt(run_id: &str, path: &Path) -> Result<Self, CifsError> {
+    fn from_receipt(run_id: &str, path: &Path, share: &str) -> Result<Self, CifsError> {
         validate_run_id(run_id)?;
         let owned: Self = serde_json::from_reader(fs::File::open(path)?)?;
-        if owned.run_id != run_id || !owned.scope.strip_prefix("ts-matrix-").is_some_and(nonce) || !nonce(&owned.token)
+        if owned.run_id != run_id
+            || owned.share != share
+            || !owned.scope.strip_prefix("ts-matrix-").is_some_and(nonce)
+            || !nonce(&owned.token)
         {
             return Err(CifsError::Receipt);
         }
@@ -483,7 +509,11 @@ pub(super) async fn connect_cell(role: &str, cell: &str, cancel: &CancellationTo
             "load_receipt",
             env::var("TS_SINGLE_MATRIX_RUN_ID").map_err(|_| CifsError::Receipt),
         )?;
-        let owned = at("load_receipt", OwnedScope::from_receipt(&run_id, &receipt))?;
+        let share = match selected_share_from_env() {
+            Ok(share) => share,
+            Err(error) => return at("load_receipt", Err(error)),
+        };
+        let owned = at("load_receipt", OwnedScope::from_receipt(&run_id, &receipt, share))?;
         at(
             "check_ownership",
             (owned.phase == Phase::Ready).then_some(()).ok_or(CifsError::Ownership),
@@ -555,8 +585,12 @@ impl Action {
     pub(super) async fn run(self, run_id: &str, role: &str) -> Result<(), CifsFailure> {
         let role = at("endpoint", Role::parse(role))?;
         let result = async {
+            let share = match selected_share_from_env() {
+                Ok(share) => share,
+                Err(error) => return at("load_receipt", Err(error)),
+            };
             let receipt = at("load_receipt", receipt_path())?;
-            self.execute(run_id, role, &receipt, role.connect(None)).await
+            self.execute(run_id, role, &receipt, share, role.connect(None)).await
         }
         .await;
         report_failure(role, &result);
@@ -564,14 +598,15 @@ impl Action {
     }
 
     async fn execute(
-        self, run_id: &str, role: Role, receipt: &Path, connect: impl Future<Output = Result<Storage, CifsError>>,
+        self, run_id: &str, role: Role, receipt: &Path, share: &str,
+        connect: impl Future<Output = Result<Storage, CifsError>>,
     ) -> Result<(), CifsFailure> {
         match (&self, role) {
-            (Self::Prepare, Role::Source) => return at("persist_receipt", OwnedScope::prepare(run_id, receipt)),
+            (Self::Prepare, Role::Source) => return at("persist_receipt", OwnedScope::prepare(run_id, receipt, share)),
             (Self::Claim, Role::Source) | (Self::Verify, Role::Destination) | (Self::Delete | Self::Confirm, _) => (),
             _ => return at("endpoint", Err(CifsError::InvalidScope)),
         }
-        let mut owned = at("load_receipt", OwnedScope::from_receipt(run_id, receipt))?;
+        let mut owned = at("load_receipt", OwnedScope::from_receipt(run_id, receipt, share))?;
         let cleanup = matches!(self, Self::Delete | Self::Confirm);
         if cleanup {
             owned.check_cleanup_authority()?;
@@ -831,10 +866,41 @@ mod tests {
         let receipt = temp.path().join("receipt");
         let share = temp.path().join("share");
         fs::create_dir(&share)?;
-        OwnedScope::prepare(RUN_ID, &receipt)?;
-        let owned = OwnedScope::from_receipt(RUN_ID, &receipt)?;
+        OwnedScope::prepare(RUN_ID, &receipt, SHARE)?;
+        let owned = OwnedScope::from_receipt(RUN_ID, &receipt, SHARE)?;
         let source = local(&share).await?;
         Ok((temp, receipt, share, owned, source))
+    }
+
+    #[test]
+    fn receipt_pins_the_selected_share() -> TestResult {
+        let temp = tempdir()?;
+        let receipt = temp.path().join("receipt");
+        OwnedScope::prepare(RUN_ID, &receipt, FORK_SHARE)?;
+        assert!(matches!(
+            OwnedScope::from_receipt(RUN_ID, &receipt, SHARE),
+            Err(CifsError::Receipt)
+        ));
+        let owned = OwnedScope::from_receipt(RUN_ID, &receipt, FORK_SHARE)?;
+        assert_eq!(owned.share, FORK_SHARE);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn delete_rejects_receipt_from_another_share() -> TestResult {
+        let (_temp, receipt, share, mut owned, source) = fixture().await?;
+        owned.claim(source.namespace()?.as_ref(), &receipt).await?;
+        owned.advance(Phase::Ready, &receipt)?;
+        let scope_dir = share.join(&owned.scope);
+        assert!(scope_dir.is_dir());
+        let error = Action::Delete
+            .execute(RUN_ID, Role::Source, &receipt, FORK_SHARE, ready(Ok(source)))
+            .await
+            .unwrap_err();
+        assert_eq!(error.phase, "load_receipt");
+        assert!(matches!(error.source, CifsError::Receipt));
+        assert!(scope_dir.is_dir());
+        Ok(())
     }
 
     #[tokio::test]
@@ -854,14 +920,14 @@ mod tests {
                 let action = if confirm { Action::Confirm } else { Action::Delete };
                 let connect_error = BackendConnectError::new(BackendKind::Cifs, message);
                 let error = action
-                    .execute(RUN_ID, Role::Source, &receipt, ready(Err(connect_error.into())))
+                    .execute(RUN_ID, Role::Source, &receipt, SHARE, ready(Err(connect_error.into())))
                     .await
                     .unwrap_err();
                 assert_eq!(error.phase, "connect");
-                let reload = OwnedScope::from_receipt(RUN_ID, &receipt)?;
+                let reload = OwnedScope::from_receipt(RUN_ID, &receipt, SHARE)?;
                 assert_eq!(reload.phase, expected_phase, "confirm={confirm}, {message}");
                 let retry = Action::Delete
-                    .execute(RUN_ID, Role::Destination, &receipt, async {
+                    .execute(RUN_ID, Role::Destination, &receipt, SHARE, async {
                         assert_eq!(expected_phase, Phase::Ready, "blocked peer attempted to connect");
                         Ok(local(&share).await.unwrap())
                     })
@@ -913,7 +979,7 @@ mod tests {
                 matches!(error.source, CifsError::DeleteEntry(ref entry) if entry.class() == FailureClass::PermissionDenied),
                 "{error:?}"
             );
-            let mut reload = OwnedScope::from_receipt(RUN_ID, &receipt)?;
+            let mut reload = OwnedScope::from_receipt(RUN_ID, &receipt, SHARE)?;
             assert_eq!(reload.phase, Phase::Blocked);
             let peer = local(&share).await?;
             assert!(matches!(
@@ -947,7 +1013,7 @@ mod tests {
             CifsError::DeleteTerminal(DeleteTreeTerminalFailure::Session(ref session))
                 if session.class() == FailureClass::Authentication
         ));
-        let mut reload = OwnedScope::from_receipt(RUN_ID, &receipt)?;
+        let mut reload = OwnedScope::from_receipt(RUN_ID, &receipt, SHARE)?;
         assert_eq!(reload.phase, Phase::Blocked);
         let peer = local(&share).await?;
         assert!(matches!(
@@ -985,7 +1051,7 @@ mod tests {
                     CifsError::DeleteEntry(ref entry) if entry.class() == FailureClass::Connectivity
                 ));
             }
-            let mut reload = OwnedScope::from_receipt(RUN_ID, &receipt)?;
+            let mut reload = OwnedScope::from_receipt(RUN_ID, &receipt, SHARE)?;
             assert_eq!(reload.phase, Phase::Ready);
             let peer = local(&share).await?;
             reload.cleanup(&peer, &receipt, Role::Destination).await?;
@@ -1005,9 +1071,9 @@ mod tests {
             let source = faulty(&source, Fault::CreateScopeAck)?;
             let error = owned.claim(source.namespace()?.as_ref(), &receipt).await.unwrap_err();
             assert_eq!(error.phase, "create_scope");
-            let mut reload = OwnedScope::from_receipt(RUN_ID, &receipt)?;
+            let mut reload = OwnedScope::from_receipt(RUN_ID, &receipt, SHARE)?;
             assert_eq!(reload.phase, Phase::Creating);
-            assert!(OwnedScope::from_receipt("release-100-1", &receipt).is_err());
+            assert!(OwnedScope::from_receipt("release-100-1", &receipt, SHARE).is_err());
             let sentinel = root.join(MATRIX_DIR).join("foreign-data");
             fs::create_dir_all(sentinel.parent().unwrap())?;
             fs::write(&sentinel, "peer data")?;
@@ -1033,7 +1099,7 @@ mod tests {
         let error = owned.claim(fault.namespace()?.as_ref(), &receipt).await.unwrap_err();
         assert_eq!(error.phase, "create_scope");
         for (endpoint, role) in [(&source, Role::Source), (&peer, Role::Destination)] {
-            let mut receipt_state = OwnedScope::from_receipt(RUN_ID, &receipt)?;
+            let mut receipt_state = OwnedScope::from_receipt(RUN_ID, &receipt, SHARE)?;
             assert_eq!(receipt_state.phase, Phase::Creating);
             assert!(!share.join(&owned.scope).exists());
             assert!(matches!(
@@ -1131,7 +1197,7 @@ mod tests {
         let fault = faulty(&source, Fault::CreateMarkerAck)?;
         let error = owned.claim(fault.namespace()?.as_ref(), &receipt).await.unwrap_err();
         assert_eq!(error.phase, "create_marker");
-        let mut reload = OwnedScope::from_receipt(RUN_ID, &receipt)?;
+        let mut reload = OwnedScope::from_receipt(RUN_ID, &receipt, SHARE)?;
         assert_eq!(reload.phase, Phase::Created);
         reload.cleanup(&source, &receipt, Role::Source).await?;
         assert!(!share.join(&owned.scope).exists());
@@ -1160,7 +1226,7 @@ mod tests {
                 .await
                 .unwrap_err();
             assert_eq!(error.phase, phase);
-            let mut reload = OwnedScope::from_receipt(RUN_ID, &receipt)?;
+            let mut reload = OwnedScope::from_receipt(RUN_ID, &receipt, SHARE)?;
             assert_eq!(reload.phase, Phase::FinalizingReady);
             if phase == "delete_marker" {
                 assert!(matches!(
@@ -1198,7 +1264,7 @@ mod tests {
         assert!(!share.join(marker.as_str()).exists());
         assert_eq!(fs::read_to_string(cell.join("payload"))?, "late matrix write");
 
-        let mut reload = OwnedScope::from_receipt(RUN_ID, &receipt)?;
+        let mut reload = OwnedScope::from_receipt(RUN_ID, &receipt, SHARE)?;
         assert_eq!(reload.phase, Phase::FinalizingReady);
         reload.cleanup(&destination, &receipt, Role::Destination).await?;
         reload.confirm_absence(&source).await?;
@@ -1215,7 +1281,7 @@ mod tests {
             let fault = faulty(&source, Fault::ObserveMarker(class))?;
             let error = owned.cleanup(&fault, &receipt, Role::Source).await.unwrap_err();
             assert_eq!(error.phase, "observe_marker");
-            let mut reload = OwnedScope::from_receipt(RUN_ID, &receipt)?;
+            let mut reload = OwnedScope::from_receipt(RUN_ID, &receipt, SHARE)?;
             reload
                 .cleanup(&local(&share).await?, &receipt, Role::Destination)
                 .await?;
@@ -1249,7 +1315,7 @@ mod tests {
             }
             let peer = local(&share).await?;
             for role in [Role::Destination, Role::Source] {
-                let mut reload = OwnedScope::from_receipt(RUN_ID, &receipt)?;
+                let mut reload = OwnedScope::from_receipt(RUN_ID, &receipt, SHARE)?;
                 assert!(reload.cleanup(&peer, &receipt, role).await.is_err());
                 assert_eq!(fs::read_to_string(data.join("sentinel"))?, "inspect");
                 assert!(marker.is_dir());
