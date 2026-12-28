@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "suite": "deepsync-fault-injection",
+  "cases": [
+    {
+      "id": "MT_DSET-ANY-0001",
+      "title": "数据集身份与引擎自检(D1 构建/校验/计数)",
+      "gate": "nightly",
+      "keywords": {
+        "phase": "infra",
+        "fault_layer": "none",
+        "fault_point": "none",
+        "fault_mode": [
+          "none"
+        ],
+        "protocol_path": [
+          "*"
+        ],
+        "ch_deployment": "none",
+        "verify": [
+          "dataset-identity"
+        ],
+        "dataset": [
+          "D1"
+        ]
+      },
+      "preconditions": [
+        "python3"
+      ],
+      "budget": {
+        "detect": "5s",
+        "total": "600s"
+      },
+      "dataset": "D1",
+      "steps": [
+        {
+          "name": "build-d1",
+          "kind": "spawn",
+          "command": [
+            "python3",
+            "${ENGINE_DIR}/fixtures/d1_tree/build.py",
+            "build",
+            "--out",
+            "${DATASET_DIR}"
+          ],
+          "log": "build-d1.log"
+        },
+        {
+          "name": "build-d1-wait",
+          "kind": "expect-exit",
+          "spawn": "build-d1",
+          "expect": {
+            "zero": true,
+            "within": "120s"
+          }
+        }
+      ],
+      "checks": [
+        {
+          "id": "d1-verify",
+          "verify": "dataset-identity",
+          "kind": "command",
+          "command": [
+            "python3",
+            "${ENGINE_DIR}/fixtures/d1_tree/build.py",
+            "verify",
+            "--dir",
+            "${DATASET_DIR}"
+          ],
+          "expect": {
+            "exit": 0
+          },
+          "timeout": "120s"
+        },
+        {
+          "id": "d1-count",
+          "verify": "dataset-identity",
+          "kind": "command",
+          "command": [
+            "python3",
+            "${ENGINE_DIR}/fixtures/d1_tree/build.py",
+            "count",
+            "--dir",
+            "${DATASET_DIR}"
+          ],
+          "expect": {
+            "exit": 0,
+            "stdout_contains": "entries=1000 dirs=30 files=970"
+          },
+          "timeout": "60s"
+        }
+      ],
+      "cleanup": [
+        "保留证据;数据集目录人工核对后可删除"
+      ],
+      "notes": [
+        "元用例:验证 manifest 体系、D1 幂等构建与引擎 steps/checks/verdict 链路,不注入故障"
+      ]
+    }
+  ]
+}

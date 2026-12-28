@@ -1,0 +1,712 @@
+{
+  "schema_version": 1,
+  "suite": "deepsync-fault-injection",
+  "cases": [
+    {
+      "id": "FI_PWR-FSCAN_NFS3-0001",
+      "title": "存储服务器真实断电,全量扫描恢复",
+      "gate": "nightly",
+      "keywords": {
+        "phase": "scan.full",
+        "fault_layer": "host-power",
+        "fault_point": "mid-round",
+        "fault_mode": [
+          "poweroff"
+        ],
+        "protocol_path": [
+          "nfs3->local"
+        ],
+        "ch_deployment": "single",
+        "verify": [
+          "exit",
+          "ch-rows",
+          "no-skips",
+          "no-dup-events",
+          "resume-completeness",
+          "callback-error-count",
+          "dataset-identity"
+        ],
+        "dataset": [
+          "D1"
+        ]
+      },
+      "preconditions": [
+        "lab-lock",
+        "isolated-pve-vm",
+        "clickhouse-single",
+        "lab-fault-binary",
+        "python3"
+      ],
+      "budget": {
+        "detect": "30s",
+        "scan_recovery_window": "3s",
+        "total": "1800s"
+      },
+      "dataset": "D1",
+      "variables": {
+        "SCAN_SOURCE": "${LAB_NFS3_POWER_SOURCE}"
+      },
+      "workdir_files": {
+        "config.toml": "[database]\nenabled = true\ntype = \"clickhouse\"\nbatch_size = 16\n[database.clickhouse]\ndsn = \"${LAB_CLICKHOUSE_DSN}\"\ndatabase = \"fi_pwr_001\"\n[scan]\nconcurrency = 1\n"
+      },
+      "steps": [
+        {
+          "name": "build-d1",
+          "kind": "spawn",
+          "command": [
+            "python3",
+            "${ENGINE_DIR}/fixtures/d1_tree/build.py",
+            "build",
+            "--out",
+            "${DATASET_DIR}"
+          ],
+          "log": "build-d1.log"
+        },
+        {
+          "name": "build-d1-wait",
+          "kind": "expect-exit",
+          "spawn": "build-d1",
+          "expect": {
+            "zero": true,
+            "within": "120s"
+          }
+        },
+        {
+          "name": "start-scan",
+          "kind": "spawn",
+          "command": [
+            "${DEEPSYNC_BIN}",
+            "-c",
+            "${WORK_DIR}/config.toml",
+            "scan",
+            "--id",
+            "fi_pwr_001",
+            "--resume",
+            "${SCAN_SOURCE}"
+          ],
+          "log": "workload-scan.log"
+        },
+        {
+          "name": "inject-poweroff",
+          "kind": "hook",
+          "hook": "pve-guest-stop",
+          "args": {
+            "vm": "${LAB_POWER_OFF_VM}"
+          },
+          "trigger": {
+            "kind": "ch-observed-window",
+            "database": "fi_pwr_001",
+            "table": "scan_resume_resume_case",
+            "min_pct": 30,
+            "max_pct": 90
+          },
+          "log": "inject.log"
+        },
+        {
+          "name": "wait-exit",
+          "kind": "expect-exit",
+          "spawn": "start-scan",
+          "expect": {
+            "nonzero": true,
+            "within": "60s"
+          }
+        },
+        {
+          "name": "record-state",
+          "kind": "hook",
+          "hook": "ch-dump",
+          "args": {
+            "database": "fi_pwr_001",
+            "tables": [
+              "scan_resume_resume_case",
+              "base_resume_case",
+              "state_resume_case",
+              "incremental_resume_case"
+            ],
+            "out": "ch-dump"
+          },
+          "log": "ch-dump.log"
+        },
+        {
+          "name": "restore-power",
+          "kind": "hook",
+          "hook": "pve-guest-start",
+          "args": {
+            "vm": "${LAB_POWER_OFF_VM}",
+            "wait_nfs_ready": true
+          },
+          "log": "restore.log"
+        },
+        {
+          "name": "resume-scan",
+          "kind": "spawn",
+          "command": [
+            "${DEEPSYNC_BIN}",
+            "-c",
+            "${WORK_DIR}/config.toml",
+            "scan",
+            "--id",
+            "fi_pwr_001",
+            "--resume",
+            "${SCAN_SOURCE}"
+          ],
+          "log": "workload-resume.log"
+        },
+        {
+          "name": "wait-resume",
+          "kind": "expect-exit",
+          "spawn": "resume-scan",
+          "expect": {
+            "zero": true,
+            "within": "600s"
+          }
+        }
+      ],
+      "checks": [
+        {
+          "id": "resume-completeness",
+          "verify": "resume-completeness",
+          "kind": "hook",
+          "hook": "verify-scan-resume",
+          "args": {
+            "database": "fi_pwr_001",
+            "dataset_dir": "${DATASET_DIR}",
+            "source_subdir": "source"
+          }
+        },
+        {
+          "id": "no-dup-events",
+          "verify": "no-dup-events",
+          "kind": "hook",
+          "hook": "verify-no-dup-events",
+          "args": {
+            "database": "fi_pwr_001"
+          }
+        },
+        {
+          "id": "ch-rows",
+          "verify": "ch-rows",
+          "kind": "hook",
+          "hook": "verify-ch-rows",
+          "args": {
+            "database": "fi_pwr_001",
+            "dataset_dir": "${DATASET_DIR}"
+          }
+        },
+        {
+          "id": "callback-error-count",
+          "verify": "callback-error-count",
+          "kind": "hook",
+          "hook": "verify-callback-report",
+          "args": {
+            "database": "fi_pwr_001",
+            "callback_capture": "${EVIDENCE_DIR}/callback.jsonl"
+          }
+        },
+        {
+          "id": "d1-verify",
+          "verify": "dataset-identity",
+          "kind": "command",
+          "command": [
+            "python3",
+            "${ENGINE_DIR}/fixtures/d1_tree/build.py",
+            "verify",
+            "--dir",
+            "${DATASET_DIR}"
+          ],
+          "expect": {
+            "exit": 0
+          },
+          "timeout": "120s"
+        },
+        {
+          "id": "no-skips",
+          "verify": "no-skips",
+          "kind": "hook",
+          "hook": "verify-scan-paths"
+        }
+      ],
+      "cleanup": [
+        {
+          "kind": "hook",
+          "hook": "pve-guest-start",
+          "args": {
+            "vm": "${LAB_POWER_OFF_VM}",
+            "wait_nfs_ready": true
+          }
+        },
+        {
+          "kind": "hook",
+          "hook": "drop-lab-db",
+          "args": {
+            "database": "fi_pwr_001"
+          }
+        },
+        "人工确认 PVE VM 已恢复运行,并核对共享 lab 无残留"
+      ],
+      "uncovered": [
+        "任意时刻随机断电(本用例限定在观测行 30%–90% 窗口触发)",
+        "跨主机部署",
+        "目标端断电"
+      ],
+      "notes": [
+        "只允许隔离环境,禁止使用共享 VM 104",
+        "SCAN_SOURCE 必须由环境提供为被停 VM 上的 NFS 导出路径(无本地缺省);本地 D1 树仅用于数据集身份校验",
+        "CLI 侧 callback 接线待确认:scan 子命令当前不直接设置 callback_url(lab 用库入口 LAB_SCAN_CALLBACK_*);实现 callback-error-count 校验前需先解决接线或改用库入口",
+        "识别后恢复须满足故障约束的约 3 秒扫描窗口;检测/恢复耗时由 hook 写入 measurements.json"
+      ]
+    },
+    {
+      "id": "FI_NET-FSCAN_NFS3-0001",
+      "title": "全量扫描中源端网络分区,有界退出与恢复",
+      "gate": "nightly",
+      "keywords": {
+        "phase": "scan.full",
+        "fault_layer": "storage-network",
+        "fault_point": "mid-round",
+        "fault_mode": [
+          "loss"
+        ],
+        "protocol_path": [
+          "nfs3->local"
+        ],
+        "ch_deployment": "single",
+        "verify": [
+          "exit",
+          "ch-rows",
+          "resume-completeness",
+          "dataset-identity"
+        ],
+        "dataset": [
+          "D1"
+        ]
+      },
+      "preconditions": [
+        "lab-lock",
+        "clickhouse-single",
+        "lab-fault-binary",
+        "tc",
+        "nsenter",
+        "python3"
+      ],
+      "budget": {
+        "detect": "30s",
+        "scan_recovery_window": "3s",
+        "total": "1800s"
+      },
+      "dataset": "D1",
+      "variables": {
+        "SCAN_SOURCE": "${DATASET_DIR}/source"
+      },
+      "workdir_files": {
+        "config.toml": "[database]\nenabled = true\ntype = \"clickhouse\"\nbatch_size = 16\n[database.clickhouse]\ndsn = \"${LAB_CLICKHOUSE_DSN}\"\ndatabase = \"fi_scan_net_003\"\n[scan]\nconcurrency = 1\n"
+      },
+      "steps": [
+        {
+          "name": "build-d1",
+          "kind": "spawn",
+          "command": [
+            "python3",
+            "${ENGINE_DIR}/fixtures/d1_tree/build.py",
+            "build",
+            "--out",
+            "${DATASET_DIR}"
+          ],
+          "log": "build-d1.log"
+        },
+        {
+          "name": "build-d1-wait",
+          "kind": "expect-exit",
+          "spawn": "build-d1",
+          "expect": {
+            "zero": true,
+            "within": "120s"
+          }
+        },
+        {
+          "name": "start-scan",
+          "kind": "spawn",
+          "command": [
+            "${DEEPSYNC_BIN}",
+            "-c",
+            "${WORK_DIR}/config.toml",
+            "scan",
+            "--id",
+            "fi_scan_net_003",
+            "--resume",
+            "${SCAN_SOURCE}"
+          ],
+          "log": "workload-scan.log"
+        },
+        {
+          "name": "inject-partition",
+          "kind": "hook",
+          "hook": "netns-netem",
+          "args": {
+            "action": "loss",
+            "target": "nfs-source",
+            "percent": 100,
+            "duration": "30s"
+          },
+          "trigger": {
+            "kind": "ch-observed-window",
+            "database": "fi_scan_net_003",
+            "min_pct": 30,
+            "max_pct": 90
+          },
+          "log": "inject.log"
+        },
+        {
+          "name": "wait-exit",
+          "kind": "expect-exit",
+          "spawn": "start-scan",
+          "expect": {
+            "nonzero": true,
+            "within": "120s"
+          }
+        },
+        {
+          "name": "recover-partition",
+          "kind": "hook",
+          "hook": "netns-netem",
+          "args": {
+            "action": "clear",
+            "target": "nfs-source"
+          },
+          "log": "recover.log"
+        },
+        {
+          "name": "resume-scan",
+          "kind": "spawn",
+          "command": [
+            "${DEEPSYNC_BIN}",
+            "-c",
+            "${WORK_DIR}/config.toml",
+            "scan",
+            "--id",
+            "fi_scan_net_003",
+            "--resume",
+            "${SCAN_SOURCE}"
+          ],
+          "log": "workload-resume.log"
+        },
+        {
+          "name": "wait-resume",
+          "kind": "expect-exit",
+          "spawn": "resume-scan",
+          "expect": {
+            "zero": true,
+            "within": "600s"
+          }
+        }
+      ],
+      "checks": [
+        {
+          "id": "resume-completeness",
+          "verify": "resume-completeness",
+          "kind": "hook",
+          "hook": "verify-scan-resume",
+          "args": {
+            "database": "fi_scan_net_003",
+            "dataset_dir": "${DATASET_DIR}",
+            "source_subdir": "source"
+          }
+        },
+        {
+          "id": "ch-rows",
+          "verify": "ch-rows",
+          "kind": "hook",
+          "hook": "verify-ch-rows",
+          "args": {
+            "database": "fi_scan_net_003",
+            "dataset_dir": "${DATASET_DIR}"
+          }
+        },
+        {
+          "id": "d1-verify",
+          "verify": "dataset-identity",
+          "kind": "command",
+          "command": [
+            "python3",
+            "${ENGINE_DIR}/fixtures/d1_tree/build.py",
+            "verify",
+            "--dir",
+            "${DATASET_DIR}"
+          ],
+          "expect": {
+            "exit": 0
+          },
+          "timeout": "120s"
+        }
+      ],
+      "cleanup": [
+        {
+          "kind": "hook",
+          "hook": "drop-lab-db",
+          "args": {
+            "database": "fi_scan_net_003"
+          }
+        },
+        "确认 netns 网络规则已撤销(netns-netem hook 负责)"
+      ],
+      "uncovered": [
+        "静默丢包的检测耗时单独测量(按故障约束另行报告)",
+        "目标端网络分区"
+      ],
+      "notes": [
+        "补'扫描数据面无源端断网注入'缺口;现状仅 HDFS 有客户端故障代理",
+        "SCAN_SOURCE 缺省为本地 D1 树;扫真实 NFS 导出时用环境变量 SCAN_SOURCE 覆盖,netem 作用于 runner 到 NFS 服务端的路径",
+        "丢包须被识别并在预算内退出,不得产生'扫描完成'终态"
+      ]
+    },
+    {
+      "id": "FI_RPC-ISCAN_NFS3-0001",
+      "title": "增量扫描中 NFS 源端 RPC 故障,瞬态/永久分类",
+      "gate": "nightly",
+      "keywords": {
+        "phase": "scan.incremental",
+        "fault_layer": "storage-rpc",
+        "fault_point": "mid-round",
+        "fault_mode": [
+          "reset",
+          "delay"
+        ],
+        "protocol_path": [
+          "nfs3->local"
+        ],
+        "ch_deployment": "single",
+        "verify": [
+          "exit",
+          "ch-rows",
+          "callback-payload",
+          "callback-error-count",
+          "no-dup-events",
+          "dataset-identity"
+        ],
+        "dataset": [
+          "D1",
+          "D2"
+        ]
+      },
+      "preconditions": [
+        "lab-lock",
+        "clickhouse-single",
+        "lab-fault-binary",
+        "python3"
+      ],
+      "budget": {
+        "detect": "30s",
+        "scan_recovery_window": "3s",
+        "total": "1800s"
+      },
+      "dataset": "D1",
+      "variables": {
+        "SCAN_SOURCE": "${DATASET_DIR}/source"
+      },
+      "workdir_files": {
+        "config.toml": "[database]\nenabled = true\ntype = \"clickhouse\"\nbatch_size = 16\n[database.clickhouse]\ndsn = \"${LAB_CLICKHOUSE_DSN}\"\ndatabase = \"fi_scan_rpc_002\"\n[scan]\nconcurrency = 1\n"
+      },
+      "steps": [
+        {
+          "name": "build-d1",
+          "kind": "spawn",
+          "command": [
+            "python3",
+            "${ENGINE_DIR}/fixtures/d1_tree/build.py",
+            "build",
+            "--out",
+            "${DATASET_DIR}"
+          ],
+          "log": "build-d1.log"
+        },
+        {
+          "name": "build-d1-wait",
+          "kind": "expect-exit",
+          "spawn": "build-d1",
+          "expect": {
+            "zero": true,
+            "within": "120s"
+          }
+        },
+        {
+          "name": "baseline-full-scan",
+          "kind": "hook",
+          "hook": "run-scan-baseline",
+          "args": {
+            "binary": "${DEEPSYNC_BIN}",
+            "config": "${WORK_DIR}/config.toml",
+            "job": "fi_scan_rpc_002",
+            "source": "${SCAN_SOURCE}"
+          },
+          "log": "baseline-scan.log"
+        },
+        {
+          "name": "apply-d2-mutation",
+          "kind": "hook",
+          "hook": "apply-d2-mutation",
+          "args": {
+            "dataset_dir": "${DATASET_DIR}",
+            "out_manifest": "${DATASET_DIR}/d2-manifest.json"
+          },
+          "log": "mutation.log"
+        },
+        {
+          "name": "start-incremental",
+          "kind": "spawn",
+          "command": [
+            "${DEEPSYNC_BIN}",
+            "-c",
+            "${WORK_DIR}/config.toml",
+            "scan",
+            "--id",
+            "fi_scan_rpc_002",
+            "--resume",
+            "${SCAN_SOURCE}"
+          ],
+          "log": "workload-incremental.log"
+        },
+        {
+          "name": "inject-rpc-fault",
+          "kind": "hook",
+          "hook": "nfs-fault-rpc",
+          "args": {
+            "action": "inject",
+            "mode": "permanent",
+            "operations": [
+              "READ"
+            ],
+            "mount": "${LAB_NFS3_MOUNT}"
+          },
+          "trigger": {
+            "kind": "ch-observed-window",
+            "database": "fi_scan_rpc_002",
+            "min_pct": 30,
+            "max_pct": 90
+          },
+          "log": "inject.log"
+        },
+        {
+          "name": "wait-exit",
+          "kind": "expect-exit",
+          "spawn": "start-incremental",
+          "expect": {
+            "nonzero": true,
+            "within": "120s"
+          }
+        },
+        {
+          "name": "clear-fault",
+          "kind": "hook",
+          "hook": "nfs-fault-rpc",
+          "args": {
+            "action": "clear",
+            "mount": "${LAB_NFS3_MOUNT}"
+          },
+          "log": "clear.log"
+        },
+        {
+          "name": "resume-incremental",
+          "kind": "spawn",
+          "command": [
+            "${DEEPSYNC_BIN}",
+            "-c",
+            "${WORK_DIR}/config.toml",
+            "scan",
+            "--id",
+            "fi_scan_rpc_002",
+            "--resume",
+            "${SCAN_SOURCE}"
+          ],
+          "log": "workload-resume.log"
+        },
+        {
+          "name": "wait-resume",
+          "kind": "expect-exit",
+          "spawn": "resume-incremental",
+          "expect": {
+            "zero": true,
+            "within": "600s"
+          }
+        }
+      ],
+      "checks": [
+        {
+          "id": "ch-rows",
+          "verify": "ch-rows",
+          "kind": "hook",
+          "hook": "verify-ch-incremental-rows",
+          "args": {
+            "database": "fi_scan_rpc_002",
+            "mutation_manifest": "${DATASET_DIR}/d2-manifest.json"
+          }
+        },
+        {
+          "id": "callback-payload",
+          "verify": "callback-payload",
+          "kind": "hook",
+          "hook": "verify-callback-payload",
+          "args": {
+            "database": "fi_scan_rpc_002",
+            "callback_capture": "${EVIDENCE_DIR}/callback.jsonl",
+            "mutation_manifest": "${DATASET_DIR}/d2-manifest.json"
+          }
+        },
+        {
+          "id": "callback-error-count",
+          "verify": "callback-error-count",
+          "kind": "hook",
+          "hook": "verify-callback-report",
+          "args": {
+            "database": "fi_scan_rpc_002",
+            "callback_capture": "${EVIDENCE_DIR}/callback.jsonl"
+          }
+        },
+        {
+          "id": "no-dup-events",
+          "verify": "no-dup-events",
+          "kind": "hook",
+          "hook": "verify-no-dup-events",
+          "args": {
+            "database": "fi_scan_rpc_002"
+          }
+        },
+        {
+          "id": "d1-verify",
+          "verify": "dataset-identity",
+          "kind": "command",
+          "command": [
+            "python3",
+            "${ENGINE_DIR}/fixtures/d1_tree/build.py",
+            "verify",
+            "--dir",
+            "${DATASET_DIR}"
+          ],
+          "expect": {
+            "exit": 0
+          },
+          "timeout": "120s"
+        }
+      ],
+      "cleanup": [
+        {
+          "kind": "hook",
+          "hook": "drop-lab-db",
+          "args": {
+            "database": "fi_scan_rpc_002"
+          }
+        },
+        "确认 NFS 故障规则已清除(nfs-fault-rpc hook 负责)"
+      ],
+      "uncovered": [
+        "瞬态(delay)变体:待 fault_mode 参数化后拆为独立用例",
+        "认证/权限类错误与网络错误的分类边界(需专用夹具)"
+      ],
+      "notes": [
+        "nfs_fault_rpc.py 位于 data-mover-rs,经 LAB_DATA_MOVER_ROOT 复用",
+        "SCAN_SOURCE 缺省为本地 D1 树;真实 NFS 导出用环境变量覆盖,此时 RPC 故障注入才有意义",
+        "瞬态故障只记日志不增 error_count;永久故障才计错并进 callback(故障约束口径)",
+        "callback 接线待确认,同 FI_PWR-FSCAN_NFS3-0001"
+      ]
+    }
+  ]
+}

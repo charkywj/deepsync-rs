@@ -1,0 +1,1070 @@
+{
+  "schema_version": 1,
+  "suite": "deepsync-fault-injection",
+  "cases": [
+    {
+      "id": "FI_NET-FSYNC_LOC_LOC-0001",
+      "title": "双进程迁移中网络分区,断点续迁",
+      "gate": "nightly",
+      "keywords": {
+        "phase": "migrate.full",
+        "fault_layer": "storage-network",
+        "fault_point": "mid-round",
+        "fault_mode": [
+          "loss"
+        ],
+        "protocol_path": [
+          "local->local"
+        ],
+        "ch_deployment": "none",
+        "verify": [
+          "exit",
+          "target-bytes",
+          "resume-completeness"
+        ],
+        "dataset": [
+          "D3"
+        ]
+      },
+      "preconditions": [
+        "lab-lock",
+        "tc",
+        "nsenter",
+        "python3"
+      ],
+      "budget": {
+        "detect": "30s",
+        "total": "1800s"
+      },
+      "dataset": "D3",
+      "variables": {
+        "SYNC_ID_R1": "fi_net_002_r1",
+        "SYNC_ID_R2": "fi_net_002_r2",
+        "RECEIVER_ADDR_R1": "127.0.0.1:${FI_NET_002_PORT_R1}",
+        "RECEIVER_ADDR_R2": "127.0.0.1:${FI_NET_002_PORT_R2}"
+      },
+      "workdir_files": {
+        "config.toml": "[database]\nenabled = false\n"
+      },
+      "steps": [
+        {
+          "name": "build-d3",
+          "kind": "spawn",
+          "command": [
+            "python3",
+            "${ENGINE_DIR}/fixtures/d3_window/build.py",
+            "build",
+            "--out",
+            "${DATASET_DIR}"
+          ],
+          "log": "build-d3.log"
+        },
+        {
+          "name": "build-d3-wait",
+          "kind": "expect-exit",
+          "spawn": "build-d3",
+          "expect": {
+            "zero": true,
+            "within": "120s"
+          }
+        },
+        {
+          "name": "receiver-r1",
+          "kind": "spawn",
+          "command": [
+            "${DEEPSYNC_BIN}",
+            "-c",
+            "${WORK_DIR}/config.toml",
+            "serve",
+            "--listen",
+            "${RECEIVER_ADDR_R1}",
+            "--tls-cert-out",
+            "${WORK_DIR}/server-r1.crt",
+            "${WORK_DIR}/dest"
+          ],
+          "env": {
+            "CARGO_MANIFEST_DIR": "${WORK_DIR}"
+          },
+          "log": "receiver-r1.log"
+        },
+        {
+          "name": "wait-cert-r1",
+          "kind": "hook",
+          "hook": "wait-file",
+          "args": {
+            "path": "${WORK_DIR}/server-r1.crt",
+            "timeout": "60s"
+          },
+          "log": "wait-cert-r1.log"
+        },
+        {
+          "name": "sender-round1",
+          "kind": "spawn",
+          "command": [
+            "${DEEPSYNC_BIN}",
+            "-c",
+            "${WORK_DIR}/config.toml",
+            "sync",
+            "--id",
+            "${SYNC_ID_R1}",
+            "--resume",
+            "--remote",
+            "${RECEIVER_ADDR_R1}",
+            "--tls-server-cert",
+            "${WORK_DIR}/server-r1.crt",
+            "--qos",
+            "64KiB/s",
+            "--block-size",
+            "64KiB",
+            "${DATASET_DIR}/source",
+            "${WORK_DIR}/dest"
+          ],
+          "env": {
+            "CARGO_MANIFEST_DIR": "${WORK_DIR}"
+          },
+          "log": "sender-round1.log"
+        },
+        {
+          "name": "inject-partition",
+          "kind": "hook",
+          "hook": "netns-netem",
+          "args": {
+            "action": "loss",
+            "target": "quic-path",
+            "port": "${FI_NET_002_PORT_R1}",
+            "percent": 100,
+            "duration": "30s",
+            "max_hold_s": 100,
+            "dest_dir": "${WORK_DIR}/dest",
+            "source_dir": "${DATASET_DIR}/source",
+            "trigger_timeout_s": 300,
+            "poll_ms": 200,
+            "sender_patterns": [
+              "${SYNC_ID_R1}"
+            ]
+          },
+          "trigger": {
+            "kind": "transfer-progress",
+            "target": "large-file",
+            "min_pct": 40,
+            "max_pct": 70
+          },
+          "log": "inject.log"
+        },
+        {
+          "name": "wait-sender-r1-exit",
+          "kind": "expect-exit",
+          "spawn": "sender-round1",
+          "expect": {
+            "nonzero": true,
+            "within": "120s"
+          }
+        },
+        {
+          "name": "wait-receiver-r1-exit",
+          "kind": "expect-exit",
+          "spawn": "receiver-r1",
+          "expect": {
+            "nonzero": true,
+            "within": "60s"
+          }
+        },
+        {
+          "name": "recover-partition",
+          "kind": "hook",
+          "hook": "netns-netem",
+          "args": {
+            "action": "clear",
+            "target": "quic-path",
+            "port": "${FI_NET_002_PORT_R1}"
+          },
+          "log": "recover.log"
+        },
+        {
+          "name": "receiver-r2",
+          "kind": "spawn",
+          "command": [
+            "${DEEPSYNC_BIN}",
+            "-c",
+            "${WORK_DIR}/config.toml",
+            "serve",
+            "--listen",
+            "${RECEIVER_ADDR_R2}",
+            "--tls-cert-out",
+            "${WORK_DIR}/server-r2.crt",
+            "${WORK_DIR}/dest"
+          ],
+          "env": {
+            "CARGO_MANIFEST_DIR": "${WORK_DIR}"
+          },
+          "log": "receiver-r2.log"
+        },
+        {
+          "name": "wait-cert-r2",
+          "kind": "hook",
+          "hook": "wait-file",
+          "args": {
+            "path": "${WORK_DIR}/server-r2.crt",
+            "timeout": "60s"
+          },
+          "log": "wait-cert-r2.log"
+        },
+        {
+          "name": "sender-resume",
+          "kind": "spawn",
+          "command": [
+            "${DEEPSYNC_BIN}",
+            "-c",
+            "${WORK_DIR}/config.toml",
+            "sync",
+            "--id",
+            "${SYNC_ID_R2}",
+            "--resume",
+            "--remote",
+            "${RECEIVER_ADDR_R2}",
+            "--tls-server-cert",
+            "${WORK_DIR}/server-r2.crt",
+            "${DATASET_DIR}/source",
+            "${WORK_DIR}/dest"
+          ],
+          "env": {
+            "CARGO_MANIFEST_DIR": "${WORK_DIR}"
+          },
+          "log": "sender-round2.log"
+        },
+        {
+          "name": "wait-resume",
+          "kind": "expect-exit",
+          "spawn": "sender-resume",
+          "expect": {
+            "zero": true,
+            "within": "300s"
+          }
+        },
+        {
+          "name": "wait-receiver-r2-exit",
+          "kind": "expect-exit",
+          "spawn": "receiver-r2",
+          "expect": {
+            "zero": true,
+            "within": "120s"
+          }
+        }
+      ],
+      "checks": [
+        {
+          "id": "target-bytes",
+          "verify": "target-bytes",
+          "kind": "hook",
+          "hook": "verify-target-bytes",
+          "args": {
+            "source_dir": "${DATASET_DIR}/source",
+            "target_dir": "${WORK_DIR}/dest"
+          }
+        },
+        {
+          "id": "resume-completeness",
+          "verify": "resume-completeness",
+          "kind": "hook",
+          "hook": "verify-resume-convergence",
+          "args": {
+            "target_dir": "${WORK_DIR}/dest",
+            "sender_log": "${EVIDENCE_DIR}/sender-round2.log"
+          }
+        },
+        {
+          "id": "exit",
+          "verify": "exit",
+          "kind": "hook",
+          "hook": "verify-fault-detection",
+          "args": {
+            "sender_log": "${EVIDENCE_DIR}/sender-round1.log",
+            "budget_detect_s": 30
+          }
+        }
+      ],
+      "cleanup": [
+        {
+          "kind": "hook",
+          "hook": "netns-netem",
+          "args": {
+            "action": "clear",
+            "target": "quic-path",
+            "port": "${FI_NET_002_PORT_R1}"
+          }
+        },
+        "清理工作目录;双进程检查点文件随工作目录一并删除"
+      ],
+      "uncovered": [
+        "跨主机部署的 QUIC 分区",
+        "静默丢包(本用例为硬丢包)",
+        "数据库形态(双进程无库,不适用)"
+      ],
+      "notes": [
+        "双进程完全无库:config.toml 设 [database] enabled=false,不启动 ClickHouse(AGENTS.md 硬约束)",
+        "实测:sender 不带 --resume 时远程 Direct 路径停滞 ~95s 后降级全量传输且 qos 不生效;round1 必须带 --resume",
+        "实测:sender 死亡后 receiver 因 'Remote session idle while waiting for transfer completion' 以码 1 退出;round2 必须重启 receiver(新端口+新证书+新 job id)。续迁状态在 dest 目录(.stage/.pointer/.claim),跨 receiver 续迁已由 FI_PRC-CSYNC_LOC_LOC-0001 验证",
+        "D3 构建器已实现(fixtures/d3_window);FI_NET_002_PORT_R1/R2 需环境提供空闲端口(runner 上由 workflow env 注入)",
+        "qos 64KiB/s + block-size 64KiB 沿用 resume e2e 的防竞态手法,确保中断窗口内大文件未传完",
+        "分区机制:lo 上 HTB 根 + netem loss 子类 + u32 dport 过滤器(只丢发往测试端口的 UDP,即 sender→receiver 方向;QUIC 单向黑洞足以让 sender 有界报错退出);lo root 被占用时拒绝注入;跨主机形态未覆盖",
+        "resume-completeness 为收敛式校验(权威依据 tests/remote_process_e2e.rs resume e2e 只断言最终一致):目标目录无 .deepsync-part 残留 + round2 sender 日志无 Error: 行;receiver 退出码由 expect-exit 兜底。实测:round1 被杀时无文件完成提交,round2 全量重传仍收敛;字节级前缀复用不是产品保证,不做断言",
+        "round2 不限速(无注入,对齐官方 e2e);round1 必须保留 --qos 64KiB/s --block-size 64KiB 制造宽中断窗口"
+      ]
+    },
+    {
+      "id": "FI_RPC-ISYNC_NFS3_NFS40-0001",
+      "title": "nfs3→nfs40 增量迁移,源端 RPC 故障的身份与计数",
+      "gate": "nightly",
+      "keywords": {
+        "phase": "migrate.incremental",
+        "fault_layer": "storage-rpc",
+        "fault_point": "mid-round",
+        "fault_mode": [
+          "reset",
+          "delay"
+        ],
+        "protocol_path": [
+          "nfs3->nfs40"
+        ],
+        "ch_deployment": "single",
+        "verify": [
+          "callback-payload",
+          "callback-error-count",
+          "ch-rows",
+          "target-bytes",
+          "identity-stable",
+          "dataset-identity"
+        ],
+        "dataset": [
+          "D1",
+          "D2"
+        ]
+      },
+      "preconditions": [
+        "lab-lock",
+        "clickhouse-single",
+        "lab-fault-binary",
+        "python3"
+      ],
+      "budget": {
+        "detect": "30s",
+        "scan_recovery_window": "3s",
+        "total": "2400s"
+      },
+      "dataset": "D1",
+      "variables": {
+        "SYNC_ID": "fi_stor_003",
+        "MIG_SOURCE": "${LAB_NFS3_MIG_SOURCE}",
+        "MIG_TARGET": "${LAB_NFS40_MIG_TARGET}"
+      },
+      "workdir_files": {
+        "config.toml": "[database]\nenabled = true\ntype = \"clickhouse\"\nbatch_size = 16\n[database.clickhouse]\ndsn = \"${LAB_CLICKHOUSE_DSN}\"\ndatabase = \"fi_stor_003\"\n[scan]\nconcurrency = 1\n"
+      },
+      "steps": [
+        {
+          "name": "full-sync",
+          "kind": "spawn",
+          "command": [
+            "${DEEPSYNC_BIN}",
+            "-c",
+            "${WORK_DIR}/config.toml",
+            "sync",
+            "--id",
+            "${SYNC_ID}",
+            "${MIG_SOURCE}",
+            "${MIG_TARGET}"
+          ],
+          "log": "full-sync.log"
+        },
+        {
+          "name": "wait-full",
+          "kind": "expect-exit",
+          "spawn": "full-sync",
+          "expect": {
+            "zero": true,
+            "within": "600s"
+          }
+        },
+        {
+          "name": "apply-d2-mutation",
+          "kind": "hook",
+          "hook": "apply-d2-mutation",
+          "args": {
+            "dataset_dir": "${DATASET_DIR}",
+            "remote_source": "${MIG_SOURCE}",
+            "out_manifest": "${DATASET_DIR}/d2-manifest.json"
+          },
+          "log": "mutation.log"
+        },
+        {
+          "name": "incremental-sync",
+          "kind": "spawn",
+          "command": [
+            "${DEEPSYNC_BIN}",
+            "-c",
+            "${WORK_DIR}/config.toml",
+            "sync",
+            "--id",
+            "${SYNC_ID}",
+            "${MIG_SOURCE}",
+            "${MIG_TARGET}"
+          ],
+          "log": "incremental-sync.log"
+        },
+        {
+          "name": "inject-rpc-fault",
+          "kind": "hook",
+          "hook": "nfs-fault-rpc",
+          "args": {
+            "action": "inject",
+            "mode": "permanent",
+            "operations": [
+              "READ"
+            ],
+            "mount": "${LAB_NFS3_MOUNT}"
+          },
+          "trigger": {
+            "kind": "transfer-progress",
+            "target": "d2-changed",
+            "min_pct": 1,
+            "max_pct": 99
+          },
+          "log": "inject.log"
+        },
+        {
+          "name": "wait-incremental-exit",
+          "kind": "expect-exit",
+          "spawn": "incremental-sync",
+          "expect": {
+            "nonzero": true,
+            "within": "180s"
+          }
+        },
+        {
+          "name": "clear-fault",
+          "kind": "hook",
+          "hook": "nfs-fault-rpc",
+          "args": {
+            "action": "clear",
+            "mount": "${LAB_NFS3_MOUNT}"
+          },
+          "log": "clear.log"
+        },
+        {
+          "name": "incremental-retry",
+          "kind": "spawn",
+          "command": [
+            "${DEEPSYNC_BIN}",
+            "-c",
+            "${WORK_DIR}/config.toml",
+            "sync",
+            "--id",
+            "${SYNC_ID}",
+            "${MIG_SOURCE}",
+            "${MIG_TARGET}"
+          ],
+          "log": "incremental-retry.log"
+        },
+        {
+          "name": "wait-retry",
+          "kind": "expect-exit",
+          "spawn": "incremental-retry",
+          "expect": {
+            "zero": true,
+            "within": "600s"
+          }
+        }
+      ],
+      "checks": [
+        {
+          "id": "ch-rows",
+          "verify": "ch-rows",
+          "kind": "hook",
+          "hook": "verify-ch-rows",
+          "args": {
+            "database": "fi_stor_003",
+            "mutation_manifest": "${DATASET_DIR}/d2-manifest.json"
+          }
+        },
+        {
+          "id": "callback-payload",
+          "verify": "callback-payload",
+          "kind": "hook",
+          "hook": "verify-callback-payload",
+          "args": {
+            "database": "fi_stor_003",
+            "callback_capture": "${EVIDENCE_DIR}/callback.jsonl",
+            "mutation_manifest": "${DATASET_DIR}/d2-manifest.json"
+          }
+        },
+        {
+          "id": "callback-error-count",
+          "verify": "callback-error-count",
+          "kind": "hook",
+          "hook": "verify-callback-report",
+          "args": {
+            "database": "fi_stor_003",
+            "callback_capture": "${EVIDENCE_DIR}/callback.jsonl"
+          }
+        },
+        {
+          "id": "target-bytes",
+          "verify": "target-bytes",
+          "kind": "hook",
+          "hook": "verify-remote-target-bytes",
+          "args": {
+            "source": "${MIG_SOURCE}",
+            "target": "${MIG_TARGET}",
+            "mutation_manifest": "${DATASET_DIR}/d2-manifest.json"
+          }
+        },
+        {
+          "id": "identity-stable",
+          "verify": "identity-stable",
+          "kind": "hook",
+          "hook": "verify-identity-stable",
+          "args": {
+            "target": "${MIG_TARGET}",
+            "mutation_manifest": "${DATASET_DIR}/d2-manifest.json"
+          }
+        },
+        {
+          "id": "d1-verify",
+          "verify": "dataset-identity",
+          "kind": "command",
+          "command": [
+            "python3",
+            "${ENGINE_DIR}/fixtures/d1_tree/build.py",
+            "verify",
+            "--dir",
+            "${DATASET_DIR}"
+          ],
+          "expect": {
+            "exit": 0
+          },
+          "timeout": "120s"
+        }
+      ],
+      "cleanup": [
+        {
+          "kind": "hook",
+          "hook": "drop-lab-db",
+          "args": {
+            "database": "fi_stor_003"
+          }
+        },
+        "确认 NFS 故障规则已清除;清理 lab 迁移目录"
+      ],
+      "uncovered": [
+        "瞬态(delay)变体:待 fault_mode 参数化后拆为独立用例",
+        "CIFS/SMB 源端",
+        "任意时刻断电"
+      ],
+      "notes": [
+        "MIG_SOURCE/MIG_TARGET 必须为真实 nfs3 与 nfs40 导出(环境提供,无本地缺省);本地 D1 仅用于数据集身份校验",
+        "nfs_fault_rpc.py 经 LAB_DATA_MOVER_ROOT 复用;AUTH_SYS→uid/gid 身份语义由 identity-stable 校验核对",
+        "callback 接线待确认,同 FI_PWR-FSCAN_NFS3-0001"
+      ]
+    },
+    {
+      "id": "FI_NET-FSYNC_CIFS_S3-0001",
+      "title": "cifs→s3 全量迁移,目标端 multipart 故障",
+      "gate": "nightly",
+      "keywords": {
+        "phase": "migrate.full",
+        "fault_layer": "storage-network",
+        "fault_point": "mid-round",
+        "fault_mode": [
+          "reject"
+        ],
+        "protocol_path": [
+          "cifs_fas2750->s3_standard"
+        ],
+        "ch_deployment": "single",
+        "verify": [
+          "target-bytes",
+          "idempotent",
+          "callback-error-count",
+          "ch-rows",
+          "dataset-identity"
+        ],
+        "dataset": [
+          "D5"
+        ]
+      },
+      "preconditions": [
+        "lab-lock",
+        "docker",
+        "clickhouse-single",
+        "lab-fault-binary",
+        "python3"
+      ],
+      "budget": {
+        "detect": "60s",
+        "total": "2400s"
+      },
+      "dataset": "D5",
+      "variables": {
+        "SYNC_ID": "fi_pair_004",
+        "MIG_SOURCE": "${LAB_CIFS_MIG_SOURCE}",
+        "MIG_TARGET": "${LAB_S3_MIG_TARGET}"
+      },
+      "workdir_files": {
+        "config.toml": "[database]\nenabled = true\ntype = \"clickhouse\"\nbatch_size = 16\n[database.clickhouse]\ndsn = \"${LAB_CLICKHOUSE_DSN}\"\ndatabase = \"fi_pair_004\"\n[scan]\nconcurrency = 1\n"
+      },
+      "steps": [
+        {
+          "name": "stage",
+          "kind": "hook",
+          "hook": "stage-multipart",
+          "args": {
+            "size_mib": 64,
+            "builder": "${ENGINE_DIR}/fixtures/d5.py",
+            "part_mib": 8,
+            "source": "${MIG_SOURCE}"
+          }
+        },
+        {
+          "name": "arm",
+          "kind": "hook",
+          "hook": "s3-proxy-fault",
+          "args": {
+            "action": "arm",
+            "operation": "CompleteMultipartUpload",
+            "status": 503
+          }
+        },
+        {
+          "name": "round1-sync",
+          "kind": "spawn",
+          "command": [
+            "${DEEPSYNC_BIN}",
+            "-c",
+            "${WORK_DIR}/config.toml",
+            "sync",
+            "--id",
+            "${SYNC_ID}",
+            "${MIG_SOURCE}",
+            "${MIG_TARGET}"
+          ],
+          "log": "round1-sync.log"
+        },
+        {
+          "name": "wait-round1-exit",
+          "kind": "expect-exit",
+          "spawn": "round1-sync",
+          "expect": {
+            "nonzero": true,
+            "within": "300s"
+          }
+        },
+        {
+          "name": "clear-fault",
+          "kind": "hook",
+          "hook": "s3-proxy-fault",
+          "args": {
+            "action": "clear"
+          },
+          "log": "clear.log"
+        },
+        {
+          "name": "round2-sync",
+          "kind": "spawn",
+          "command": [
+            "${DEEPSYNC_BIN}",
+            "-c",
+            "${WORK_DIR}/config.toml",
+            "sync",
+            "--id",
+            "${SYNC_ID}",
+            "${MIG_SOURCE}",
+            "${MIG_TARGET}"
+          ],
+          "log": "round2-sync.log"
+        },
+        {
+          "name": "wait-round2",
+          "kind": "expect-exit",
+          "spawn": "round2-sync",
+          "expect": {
+            "zero": true,
+            "within": "600s"
+          }
+        }
+      ],
+      "checks": [
+        {
+          "id": "target-bytes",
+          "verify": "target-bytes",
+          "kind": "hook",
+          "hook": "verify-s3-target-bytes",
+          "args": {
+            "source": "${MIG_SOURCE}",
+            "target": "${MIG_TARGET}"
+          }
+        },
+        {
+          "id": "no-orphan-parts",
+          "verify": "target-bytes",
+          "kind": "hook",
+          "hook": "verify-no-orphan-parts",
+          "args": {
+            "bucket_prefix": "${LAB_S3_MIG_TARGET}"
+          }
+        },
+        {
+          "id": "idempotent",
+          "verify": "idempotent",
+          "kind": "hook",
+          "hook": "verify-ch-idempotent",
+          "args": {
+            "database": "fi_pair_004",
+            "round1_log": "${EVIDENCE_DIR}/round1-sync.log",
+            "round2_log": "${EVIDENCE_DIR}/round2-sync.log"
+          }
+        },
+        {
+          "id": "callback-error-count",
+          "verify": "callback-error-count",
+          "kind": "hook",
+          "hook": "verify-callback-report",
+          "args": {
+            "database": "fi_pair_004",
+            "callback_capture": "${EVIDENCE_DIR}/callback.jsonl"
+          }
+        },
+        {
+          "id": "ch-rows",
+          "verify": "ch-rows",
+          "kind": "hook",
+          "hook": "verify-ch-rows",
+          "args": {
+            "database": "fi_pair_004"
+          }
+        },
+        {
+          "id": "multipart",
+          "verify": "dataset-identity",
+          "kind": "hook",
+          "hook": "verify-multipart",
+          "args": {
+            "min_hits": 1,
+            "size_mib": 64
+          }
+        }
+      ],
+      "cleanup": [
+        {
+          "kind": "hook",
+          "hook": "s3-proxy-fault",
+          "args": {
+            "action": "clear"
+          }
+        },
+        {
+          "kind": "hook",
+          "hook": "drop-lab-db",
+          "args": {
+            "database": "fi_pair_004"
+          }
+        },
+        {
+          "kind": "hook",
+          "hook": "teardown-rustfs",
+          "args": {}
+        },
+        "确认 S3 代理已撤销故障规则;清理 lab 迁移目录"
+      ],
+      "uncovered": [
+        "CIFS 源端断网/断电(无用户态代理,netem 打 445 的近似未实施)",
+        "版本化目标(s3_dxn)的删除标记交互"
+      ],
+      "notes": [
+        "本用例仅覆盖 S3 目标端故障;CIFS 源端故障钩子缺失,属已知缺口",
+        "RustFS 容器(镜像 rustfs/rustfs:latest)与 s3-proxy-fault hook 待实现;凭据走 LAB_S3_* 环境约定",
+        "MIG_SOURCE/MIG_TARGET 为真实 CIFS 共享与 S3 桶前缀(环境提供)"
+      ]
+    },
+    {
+      "id": "FI_PRC-CSYNC_LOC_LOC-0001",
+      "title": "双进程迁移中途强杀双方,断点续迁收敛(本地 QUIC,无库)",
+      "gate": "nightly",
+      "keywords": {
+        "phase": "migrate.resume",
+        "fault_layer": "process",
+        "fault_point": "mid-round",
+        "fault_mode": [
+          "kill"
+        ],
+        "protocol_path": [
+          "local->local"
+        ],
+        "ch_deployment": "none",
+        "verify": [
+          "exit",
+          "target-bytes",
+          "resume-completeness"
+        ],
+        "dataset": [
+          "D3"
+        ]
+      },
+      "preconditions": [
+        "python3"
+      ],
+      "budget": {
+        "detect": "30s",
+        "total": "900s"
+      },
+      "dataset": "D3",
+      "variables": {
+        "SYNC_ID_R1": "fi_proc_005_r1",
+        "SYNC_ID_R2": "fi_proc_005_r2",
+        "RECEIVER_ADDR_R1": "127.0.0.1:${FI_PROC_005_PORT_R1}",
+        "RECEIVER_ADDR_R2": "127.0.0.1:${FI_PROC_005_PORT_R2}"
+      },
+      "workdir_files": {
+        "config.toml": "[database]\nenabled = false\n"
+      },
+      "steps": [
+        {
+          "name": "build-d3",
+          "kind": "spawn",
+          "command": [
+            "python3",
+            "${ENGINE_DIR}/fixtures/d3_window/build.py",
+            "build",
+            "--out",
+            "${DATASET_DIR}"
+          ],
+          "log": "build-d3.log"
+        },
+        {
+          "name": "build-d3-wait",
+          "kind": "expect-exit",
+          "spawn": "build-d3",
+          "expect": {
+            "zero": true,
+            "within": "120s"
+          }
+        },
+        {
+          "name": "receiver-r1",
+          "kind": "spawn",
+          "command": [
+            "${DEEPSYNC_BIN}",
+            "-c",
+            "${WORK_DIR}/config.toml",
+            "serve",
+            "--listen",
+            "${RECEIVER_ADDR_R1}",
+            "--tls-cert-out",
+            "${WORK_DIR}/server-r1.crt",
+            "${WORK_DIR}/dest"
+          ],
+          "env": {
+            "CARGO_MANIFEST_DIR": "${WORK_DIR}"
+          },
+          "log": "receiver-r1.log"
+        },
+        {
+          "name": "wait-cert-r1",
+          "kind": "hook",
+          "hook": "wait-file",
+          "args": {
+            "path": "${WORK_DIR}/server-r1.crt",
+            "timeout_s": 60
+          },
+          "log": "wait-cert-r1.log"
+        },
+        {
+          "name": "sender-r1",
+          "kind": "spawn",
+          "command": [
+            "${DEEPSYNC_BIN}",
+            "-c",
+            "${WORK_DIR}/config.toml",
+            "sync",
+            "--id",
+            "${SYNC_ID_R1}",
+            "--resume",
+            "--remote",
+            "${RECEIVER_ADDR_R1}",
+            "--tls-server-cert",
+            "${WORK_DIR}/server-r1.crt",
+            "--qos",
+            "64KiB/s",
+            "--block-size",
+            "64KiB",
+            "${DATASET_DIR}/source",
+            "${WORK_DIR}/dest"
+          ],
+          "env": {
+            "CARGO_MANIFEST_DIR": "${WORK_DIR}"
+          },
+          "log": "sender-r1.log"
+        },
+        {
+          "name": "kill-both",
+          "kind": "hook",
+          "hook": "process-kill",
+          "args": {
+            "pid_patterns": [
+              "--id ${SYNC_ID_R1}",
+              "serve --listen ${RECEIVER_ADDR_R1}"
+            ],
+            "watch_dir": "${WORK_DIR}/dest",
+            "watch_min_bytes": 2097152,
+            "final_names": [
+              "large-6m.bin"
+            ],
+            "poll_ms": 200,
+            "timeout_s": 300
+          },
+          "log": "kill-both.log"
+        },
+        {
+          "name": "wait-sender-r1",
+          "kind": "expect-exit",
+          "spawn": "sender-r1",
+          "expect": {
+            "nonzero": true,
+            "within": "120s"
+          }
+        },
+        {
+          "name": "wait-receiver-r1",
+          "kind": "expect-exit",
+          "spawn": "receiver-r1",
+          "expect": {
+            "nonzero": true,
+            "within": "120s"
+          }
+        },
+        {
+          "name": "receiver-r2",
+          "kind": "spawn",
+          "command": [
+            "${DEEPSYNC_BIN}",
+            "-c",
+            "${WORK_DIR}/config.toml",
+            "serve",
+            "--listen",
+            "${RECEIVER_ADDR_R2}",
+            "--tls-cert-out",
+            "${WORK_DIR}/server-r2.crt",
+            "${WORK_DIR}/dest"
+          ],
+          "env": {
+            "CARGO_MANIFEST_DIR": "${WORK_DIR}"
+          },
+          "log": "receiver-r2.log"
+        },
+        {
+          "name": "wait-cert-r2",
+          "kind": "hook",
+          "hook": "wait-file",
+          "args": {
+            "path": "${WORK_DIR}/server-r2.crt",
+            "timeout_s": 60
+          },
+          "log": "wait-cert-r2.log"
+        },
+        {
+          "name": "sender-r2",
+          "kind": "spawn",
+          "command": [
+            "${DEEPSYNC_BIN}",
+            "-c",
+            "${WORK_DIR}/config.toml",
+            "sync",
+            "--id",
+            "${SYNC_ID_R2}",
+            "--resume",
+            "--remote",
+            "${RECEIVER_ADDR_R2}",
+            "--tls-server-cert",
+            "${WORK_DIR}/server-r2.crt",
+            "${DATASET_DIR}/source",
+            "${WORK_DIR}/dest"
+          ],
+          "env": {
+            "CARGO_MANIFEST_DIR": "${WORK_DIR}"
+          },
+          "log": "sender-r2.log"
+        },
+        {
+          "name": "wait-sender-r2",
+          "kind": "expect-exit",
+          "spawn": "sender-r2",
+          "expect": {
+            "zero": true,
+            "within": "600s"
+          }
+        },
+        {
+          "name": "wait-receiver-r2",
+          "kind": "expect-exit",
+          "spawn": "receiver-r2",
+          "expect": {
+            "zero": true,
+            "within": "120s"
+          }
+        }
+      ],
+      "checks": [
+        {
+          "id": "target-bytes",
+          "verify": "target-bytes",
+          "kind": "hook",
+          "hook": "verify-target-bytes",
+          "args": {
+            "source_dir": "${DATASET_DIR}/source",
+            "target_dir": "${WORK_DIR}/dest"
+          }
+        },
+        {
+          "id": "resume-completeness",
+          "verify": "resume-completeness",
+          "kind": "hook",
+          "hook": "verify-partial-kill",
+          "args": {
+            "total_bytes": 6291456,
+            "final_name": "large-6m.bin"
+          }
+        },
+        {
+          "id": "d3-verify",
+          "verify": "dataset-identity",
+          "kind": "command",
+          "command": [
+            "python3",
+            "${ENGINE_DIR}/fixtures/d3_window/build.py",
+            "verify",
+            "--dir",
+            "${DATASET_DIR}"
+          ],
+          "expect": {
+            "exit": 0
+          },
+          "timeout": "60s"
+        }
+      ],
+      "cleanup": [
+        "工作目录、数据集与证据保留在 evidence 下,人工核对后可删除"
+      ],
+      "uncovered": [
+        "网络层分区(FI_NET-FSYNC_LOC_LOC-0001 覆盖)",
+        "跨主机部署",
+        "带数据库形态(双进程无库,AGENTS.md 硬约束)",
+        "优雅取消路径(本用例为强杀)"
+      ],
+      "notes": [
+        "中断窗口为事件触发:目标目录任一文件 >= 2MiB 即强杀双方,非 sleep 定时;qos 64KiB/s + block-size 64KiB 保证 6MiB 大文件窗口足够宽",
+        "大文件经 .deepsync-part 临时文件流式写入,完整收齐并通过 hash 校验后才原子改名(disk_commit.rs::finalize_file);故第一轮结束时最终文件必不存在",
+        "断点续迁只验证最终收敛;第二轮沿用既有模式:新端口、新证书、--resume",
+        "需要 DEEPSYNC_BIN 指向已构建二进制,FI_PROC_005_PORT_R1/R2 提供两个空闲端口"
+      ]
+    }
+  ]
+}

@@ -211,3 +211,20 @@ jobs:
     uses: ./.github/workflows/scan-extensions.yml
     with:
       ref: ${{ github.sha }}
+
+  fault-injection:
+    runs-on: [self-hosted, linux, x64, deepsync-isolated-lab]
+    timeout-minutes: 350
+    env:
+      FI_NET_002_PORT_R1: "49323"
+      FI_NET_002_PORT_R2: "49324"
+      FI_PROC_005_PORT_R1: "49321"
+      FI_PROC_005_PORT_R2: "49322"
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 -m unittest discover -s tests/lab/fault-injection
+      - run: cargo build --locked --release --features lab-fault-injection --bin deepsync
+      - name: Run all fault and recovery cases
+        run: |
+          export DEEPSYNC_BIN="$PWD/target/release/deepsync"
+          flock --wait 300 /tmp/terrasync-lab-tests.lock python3 tests/lab/fault-injection/nightly.py

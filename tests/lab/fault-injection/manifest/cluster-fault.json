@@ -1,0 +1,218 @@
+{
+  "schema_version": 1,
+  "suite": "deepsync-fault-injection",
+  "cases": [
+    {
+      "id": "FI_PWR-FSYNC_NFS3_LOC-0001",
+      "title": "LiSA 3 节点集群随机关停一个节点,存活节点运行全量迁移",
+      "gate": "nightly",
+      "keywords": {
+        "phase": "migrate.full",
+        "fault_layer": "host-power",
+        "fault_point": "startup",
+        "fault_mode": [
+          "poweroff"
+        ],
+        "protocol_path": [
+          "nfs3->local"
+        ],
+        "ch_deployment": "cluster-3node",
+        "verify": [
+          "exit",
+          "ch-rows",
+          "target-bytes",
+          "no-dup-events",
+          "dataset-identity"
+        ],
+        "dataset": [
+          "D1"
+        ]
+      },
+      "preconditions": [
+        "lab-lock",
+        "lisa-cluster-3node",
+        "runner-off-cluster",
+        "clickhouse-cluster-3node",
+        "lab-fault-binary",
+        "python3"
+      ],
+      "budget": {
+        "node_stop": "180s",
+        "total": "3600s"
+      },
+      "dataset": "D1",
+      "variables": {
+        "CLUSTER_NODES": "${LAB_ISOLATED_NODES}",
+        "SYNC_ID": "fi_pwr_fsync_0001",
+        "MIG_SOURCE": "${LAB_LISA_MIG_SOURCE}",
+        "MIG_TARGET": "${LAB_LISA_MIG_TARGET}",
+        "CLICKHOUSE_DSN": "${LAB_LISA_CLICKHOUSE_DSN}"
+      },
+      "workdir_files": {
+        "config.toml": "[database]\nenabled = true\ntype = \"clickhouse\"\nbatch_size = 16\n[database.clickhouse]\ndsn = \"${CLICKHOUSE_DSN}\"\ndatabase = \"fi_pwr_fsync_0001\"\n"
+      },
+      "steps": [
+        {
+          "name": "build-d1",
+          "kind": "spawn",
+          "command": [
+            "python3",
+            "${ENGINE_DIR}/fixtures/d1_tree/build.py",
+            "build",
+            "--out",
+            "${DATASET_DIR}"
+          ],
+          "log": "build-d1.log"
+        },
+        {
+          "name": "build-d1-wait",
+          "kind": "expect-exit",
+          "spawn": "build-d1",
+          "expect": {
+            "zero": true,
+            "within": "120s"
+          }
+        },
+        {
+          "name": "stage-d1-on-source",
+          "kind": "hook",
+          "hook": "stage-d1-on-source",
+          "args": {
+            "dataset_dir": "${DATASET_DIR}",
+            "remote_source": "${MIG_SOURCE}"
+          },
+          "log": "stage-d1.log"
+        },
+        {
+          "name": "inject-node-stop",
+          "kind": "hook",
+          "hook": "lisa-node-stop",
+          "args": {
+            "nodes": "${CLUSTER_NODES}",
+            "wait_down_s": 180
+          },
+          "log": "inject.log"
+        },
+        {
+          "name": "verify-degraded",
+          "kind": "hook",
+          "hook": "verify-ch-cluster-quorum",
+          "args": {
+            "dsn": "${CLICKHOUSE_DSN}",
+            "selection": "${EVIDENCE_DIR}/node-selection.json"
+          },
+          "log": "verify-degraded.log"
+        },
+        {
+          "name": "run-sync",
+          "kind": "hook",
+          "hook": "run-deepsync-on-survivor",
+          "args": {
+            "selection": "${EVIDENCE_DIR}/node-selection.json",
+            "binary": "${DEEPSYNC_BIN}",
+            "config": "${WORK_DIR}/config.toml",
+            "sync_id": "${SYNC_ID}",
+            "source": "${MIG_SOURCE}",
+            "target": "${MIG_TARGET}",
+            "log": "workload-sync.log"
+          },
+          "log": "run-sync.log"
+        },
+        {
+          "name": "restore-node",
+          "kind": "hook",
+          "hook": "lisa-node-start",
+          "args": {
+            "selection": "${EVIDENCE_DIR}/node-selection.json",
+            "wait_up_s": 600
+          },
+          "log": "restore.log"
+        }
+      ],
+      "checks": [
+        {
+          "id": "ch-rows",
+          "verify": "ch-rows",
+          "kind": "hook",
+          "hook": "verify-ch-rows",
+          "args": {
+            "database": "fi_pwr_fsync_0001",
+            "dsn": "${CLICKHOUSE_DSN}",
+            "dataset_dir": "${DATASET_DIR}"
+          }
+        },
+        {
+          "id": "target-bytes",
+          "verify": "target-bytes",
+          "kind": "hook",
+          "hook": "verify-remote-target-bytes",
+          "args": {
+            "selection": "${EVIDENCE_DIR}/node-selection.json",
+            "source": "${MIG_SOURCE}",
+            "target": "${MIG_TARGET}"
+          }
+        },
+        {
+          "id": "no-dup-events",
+          "verify": "no-dup-events",
+          "kind": "hook",
+          "hook": "verify-no-dup-events",
+          "args": {
+            "database": "fi_pwr_fsync_0001",
+            "dsn": "${CLICKHOUSE_DSN}"
+          }
+        },
+        {
+          "id": "d1-verify",
+          "verify": "dataset-identity",
+          "kind": "command",
+          "command": [
+            "python3",
+            "${ENGINE_DIR}/fixtures/d1_tree/build.py",
+            "verify",
+            "--dir",
+            "${DATASET_DIR}"
+          ],
+          "expect": {
+            "exit": 0
+          },
+          "timeout": "120s"
+        }
+      ],
+      "cleanup": [
+        {
+          "kind": "hook",
+          "hook": "lisa-node-start",
+          "args": {
+            "selection": "${EVIDENCE_DIR}/node-selection.json",
+            "wait_up_s": 600
+          }
+        },
+        {
+          "kind": "hook",
+          "hook": "drop-lab-db",
+          "args": {
+            "database": "fi_pwr_fsync_0001",
+            "dsn": "${CLICKHOUSE_DSN}"
+          }
+        },
+        "人工确认三节点全部恢复在线、CH 集群健康(system.cluster/keeper 仲裁恢复)"
+      ],
+      "uncovered": [
+        "迁移进行中关节点(本用例先关机后起任务,fault_point=startup;mid-round 变体待拆)",
+        "被关停节点恰为执行节点(定义排除:执行节点从存活两节点中选取)",
+        "双进程形态(双进程无库硬约束,集群库形态不适用)",
+        "关节点恢复后 ReplacingMergeTree 未 merge 期间的读侧去重"
+      ],
+      "notes": [
+        "使用隔离集群;关停节点由 hook 在三节点中随机选取,执行节点在剩余两存活节点中随机选取,均记录 evidence/node-selection.json 与 measurements(injection_target=被关节点,injection_method=ssh poweroff)",
+        "关机经 ssh root@<node> poweroff(真实断电近似);恢复通道(PVE/BMC)待确认,执行前验证带外恢复;恢复失败时 cleanup 明示人工介入,不得静默",
+        "CLICKHOUSE_DSN 必须为三节点均可达的集群入口(VIP/负载均衡或多 endpoint);若绑定单节点 IP,被关节点即该 IP 时用例语义不成立,接入前需环境确认",
+        "单进程形态([database] enabled=true),不受双进程无库硬约束限制",
+        "MIG_SOURCE 为 lab NFS 导出(三节点共同可见),MIG_TARGET 为执行节点本地目录;本地 D1 树仅作数据集身份与 CH 行数对账基准",
+        "核心断言:失去一个集群节点后,存活节点上的 deepsync 全量迁移仍成功退出,CH 行数与 D1 一致、无重复事件,目标端逐文件 SHA-256 一致",
+        "归因要求:lisa-node-stop hook 须在被关节点下线前采集其承载组件清单(CH 副本/keeper/Galera/Kafka/runner 等)写入 measurements;执行 runner 不得位于三节点之上(preconditions: runner-off-cluster)"
+      ]
+    }
+  ]
+}
