@@ -5,8 +5,8 @@ use crate::{
     config::JobType,
     consumer::stats::{FullStats, ProgressBar},
 };
-use std::fmt;
 use std::sync::Mutex as StdMutex;
+use std::{env, fmt, process::Command};
 use task_model::ErrorEvent;
 use task_model::diagnostics::CallbackAck;
 use task_model::report::ProgressReport;
@@ -52,7 +52,21 @@ impl Subscriber for CallbackLogs {
 }
 
 #[tokio::test]
+#[serial_test::serial(job_lease_fork)]
 async fn failed_http_retries_same_batch_and_ack_preserves_new_errors() {
+    // tracing 的调用点缓存由整个进程共享。隔离订阅器，避免并行回调干扰日志断言。
+    const CHILD: &str = "DEEPSYNC_TEST_CALLBACK_LOGS";
+    if env::var_os(CHILD).is_none() {
+        let output = Command::new(env::current_exe().unwrap())
+            .arg("failed_http_retries_same_batch_and_ack_preserves_new_errors")
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success() && log.contains("1 passed"), "{log}");
+        return;
+    }
+
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = CallbackEndpoint::parse(&format!(
         "http://callback-user-canary:callback-password-canary@{}/progress?token=callback-query-canary",
