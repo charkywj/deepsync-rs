@@ -246,6 +246,28 @@ jobs:
       - if: inputs.suite != 'smb-lisa'
         run: python3 -m unittest discover -s tests/lab/fault-injection
       - run: cargo build --locked --release --features lab-fault-injection --bin deepsync
+      - name: Build scan and migration callback entrypoints for the isolated driver
+        shell: bash
+        run: |
+          set -euo pipefail
+          build=$(mktemp)
+          trap 'rm -f "$build"' EXIT
+          cargo test --locked -p app --features lab-fault-injection --no-run \
+            --test scan_resume --test copy_generation_result --message-format=json > "$build"
+          export_callback() {
+            local binary
+            binary=$(jq -ser --arg name "$1" '
+              [.[] | select(.reason == "compiler-artifact" and .target.name == $name
+                  and .target.kind == ["test"] and .executable != null) | .executable]
+              | if length == 1 then .[0] else error("expected one test executable") end
+            ' "$build")
+            test -x "$binary"
+            "$binary" --ignored --exact "$2" --list | grep -Fx "$2: test"
+            printf '%s=%s\n' "$3" "$binary" >> "$GITHUB_ENV"
+          }
+          export_callback scan_resume scan_generation_callback_entrypoint LAB_SCAN_CALLBACK_DRIVER
+          export_callback copy_generation_result copy_generation_callback_entrypoint LAB_COPY_RESULT_CALLBACK_DRIVER
+          printf 'RUST_MIN_STACK=8388608\n' >> "$GITHUB_ENV"
       - name: Run selected fault and recovery cases
         env:
           FI_SUITE: ${{ inputs.suite || 'all' }}

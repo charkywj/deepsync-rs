@@ -49,7 +49,7 @@ python3 -m fixtures.smb_tree verify --dir /tmp/fi-example/dataset --datasets D1 
 
 使用 `cargo test --locked -p app --features lab-fault-injection --test scan_resume --test copy_generation_result --no-run` 构建真实任务回调入口。调试版集成测试进程设置 `RUST_MIN_STACK=8388608`，避免增量轮的大型 future 耗尽测试线程栈。
 
-扫描入口为 scan_generation_callback_entrypoint，仅续扫轮设置 LAB_SCAN_CALLBACK_RESUME。迁移入口为 copy_generation_callback_entrypoint，按 start.transfer_mode 显式选择传输方式。checkpoint 设置 LAB_COPY_RESULT_RESUME=1，direct 应移除此变量。增量基线使用和 start 相同的配置。CIFS 续迁需在专属临时目录预检 READ_CONTROL、WRITE_DAC 以及受保护 DACL 写入和读回一致性，不能保持时报告环境不支持。CIFS 目标不支持 Direct，全量和增量也必须使用 Checkpoint。是否执行增量由同一作业是否存在已提交基线决定。只有断点续迁用例要求先形成中断证据。使用每个用例独占的 ClickHouse 数据库和工作目录，禁止跨用例混用固定作业 ID。
+Nightly 从本次 checkout 构建两个测试入口，校验精确测试名，通过 LAB_SCAN_CALLBACK_DRIVER 和 LAB_COPY_RESULT_CALLBACK_DRIVER 向隔离驱动传递路径。驱动启动测试进程时应继承 RUST_MIN_STACK。扫描入口为 scan_generation_callback_entrypoint，仅续扫轮设置 LAB_SCAN_CALLBACK_RESUME。迁移入口为 copy_generation_callback_entrypoint，按 start.transfer_mode 显式选择传输方式。checkpoint 设置 LAB_COPY_RESULT_RESUME=1，direct 应移除此变量。增量基线使用和 start 相同的配置。CIFS 续迁需在专属临时目录预检 READ_CONTROL、WRITE_DAC 以及受保护 DACL 写入和读回一致性，不能保持时报告环境不支持。CIFS 目标不支持 Direct，全量和增量也必须使用 Checkpoint。是否执行增量由同一作业是否存在已提交基线决定。只有断点续迁用例要求先形成中断证据。使用每个用例独占的 ClickHouse 数据库和工作目录，禁止跨用例混用固定作业 ID。
 
 ## 恢复证据与超时
 
