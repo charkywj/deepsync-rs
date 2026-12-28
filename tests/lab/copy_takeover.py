@@ -23,7 +23,6 @@ class WriteGate:
         self.release = threading.Event()
         self.finished = threading.Event()
         self.status = None
-        self.payload = None
 
 
 def sql(query, port=8123):
@@ -187,8 +186,6 @@ read_timeout = 60
         old = launch("old", False)
         try:
             assert gate.received.wait(30), f"no old database write intercepted. See {case_logs}"
-            if not hold_state:
-                assert b"\x07changed" in gate.payload and b"\x05added" in gate.payload, case_logs
             wait_for(lambda: {path.name for path in source.iterdir()} == {"unchanged"},
                      f"ready files were not cleaned before receipt. See {case_logs}")
             assert record_contents(target) == {"changed": changed, "added": added, "unchanged": b"stable"}
@@ -253,9 +250,15 @@ read_timeout = 60
                 by_path = {row["relative_path"]: row for row in base(database, job)}
                 assert by_path["changed"]["copy_execution_id"] == successor_id, by_path
                 assert by_path["added"]["copy_execution_id"] == previous_id, by_path
+                # RowBinary 请求可能压缩。放行后在每个副本核对旧批次的两条事实及接管版本。
                 for table, port in storage:
-                    physical = rows(f"SELECT copy_execution_id FROM {table} WHERE relative_path='changed'", port)
-                    assert {row["copy_execution_id"] for row in physical} == {previous_id, successor_id}, physical
+                    physical = rows(
+                        f"SELECT relative_path,copy_execution_id FROM {table} WHERE relative_path IN ('changed','added')",
+                        port,
+                    )
+                    assert {(row["relative_path"], row["copy_execution_id"]) for row in physical} == {
+                        ("changed", previous_id), ("added", previous_id), ("changed", successor_id)
+                    }, (job, table, port, physical)
 
             assert finish(launch("next_incremental", True, contender_dir, reconcile=True), "next incremental") == 0, case_logs
             _, detail = check_completed(database, job, 4, "incremental")
@@ -322,7 +325,6 @@ def run(shards):
                     else:
                         held = f"BASE_{gate.job}".upper().encode() in query and b"FORMAT ROWBINARY" in query
                 if held:
-                    gate.payload = body
                     gate.received.set()
             if held and not gate.release.wait(120):
                 self.send_error(504, "owned fixture did not release the held write")
