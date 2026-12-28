@@ -38,8 +38,10 @@ def plan(datasets):
         root = Path("SMB 专项")
         deep = root.joinpath(*(f"层 {i}" for i in range(12)))
         dirs.extend([str(root / "空目录"), str(deep), *(str(p) for p in deep.parents if p != Path("."))])
+        # Both local and CIFS skip durable checkpoints at or below 64 MiB.
+        large_mib = 96 if "D3" in datasets else 8
         files.update({str(root / "empty.bin"): b"", str(deep / "中文 file.txt"): "内容".encode(),
-                      str(root / "large file.bin"): hashlib.shake_256(b"D6").digest(8 * 1024 * 1024)})
+                      str(root / "large file.bin"): hashlib.shake_256(b"D6").digest(large_mib * 1024 * 1024)})
     return sorted(dirs), files
 
 

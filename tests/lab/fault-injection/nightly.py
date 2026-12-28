@@ -105,12 +105,20 @@ def verify_restore(case, result):
         require(sorted(result["healthy_replica_nodes"]) == [0, 1, 2], "replica health")
 
 
-def verify(case, data):
+def expected_target(fixture):
+    # delete_target=false preserves old paths, including the source of a rename.
+    files = dict(fixture["baseline"]["files"])
+    if "after" in fixture:
+        files.update(fixture["after"]["files"])
+    return {path: item["sha256"] for path, item in files.items()}
+
+
+def verify(case, data, fixture=None):
     if "manifest" in case:
         spec = case["manifest"]
         if "scenario" in spec:
             require(data["id"] == spec["id"] and data["exit_code"] == 0, "case outcome")
-            return verify(spec["scenario"], data)
+            return verify(spec["scenario"], data, fixture)
         require(data["id"] == spec["id"], "manifest")
         for check in spec["keywords"]["verify"]:
             require(data["checks"][check] is True, check)
@@ -133,6 +141,9 @@ def verify(case, data):
         require(data["baseline_committed"] and data["delta_applied"], "delta")
     if phase.endswith("resume"):
         require(data["checkpoint_before"] > 0 and data["resume_started"], "resume")
+        if phase == "migrate.resume":
+            require(64 * 1024**2 <= data["checkpoint_before"] < 96 * 1024**2
+                    and data["checkpoint_file"] == "SMB 专项/large file.bin", "durable prefix")
     if fault != "normal":
         require(data["injected"] == fault and data["hits"] > 0, "fault")
         if case.get("role") != "before-start":
@@ -163,7 +174,8 @@ def verify(case, data):
     if phase.startswith("scan"):
         require(not data["premature_delete"] and data["checkpoint"] <= len(expected), "checkpoint")
     else:
-        require(data["source_hashes"] and data["source_hashes"] == data["target_hashes"]
+        target = expected_target(fixture) if fixture is not None else data["source_hashes"]
+        require(data["source_hashes"] and target == data["target_hashes"]
                 and not data["partial_files"], "target")
 
 
@@ -192,6 +204,7 @@ def isolated(driver, case, evidence=None):
         try:
             total = engine.parse_duration(spec.get("budget", {}).get("total"), 1800)
             result = call("run", total)
+            fixture = None
             if "dataset_sha256" in case:
                 require(result["dataset_sha256"] == case["dataset_sha256"], "dataset identity")
                 fixture = json.loads((evidence / "dataset.json").read_text())
@@ -202,7 +215,7 @@ def isolated(driver, case, evidence=None):
                     if spec["scenario"]["phase"].startswith("migrate"):
                         require(result["source_hashes"] == {k: v["sha256"] for k, v in final["files"].items()},
                                 "fixture bytes")
-            verify(case, result)
+            verify(case, result, fixture)
         finally:
             try:
                 verify_restore(case, call("restore", 1200))

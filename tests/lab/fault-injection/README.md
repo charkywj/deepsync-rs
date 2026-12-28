@@ -36,7 +36,7 @@ python3 -m fixtures.smb_tree verify --dir /tmp/fi-example/dataset --datasets D1 
 
 新增用例及原有 D2 用例自动在 WORKDIR/dataset 下生成 baseline 和 manifest.json。D2 另有 after 及 changes，驱动先提交 baseline，按 changes 在原源树上变更，再对照 after。D6 与基础树合并。请求中的 dataset_sha256 为清单摘要，驱动独立校验已部署内容后返回该摘要。工作目录随运行结束删除，证据目录保留 dataset.json。
 
-新增用例的 steps 和 checks 使用 kind=driver。按 steps 顺序执行，prepare/run/restore 共享 manifest，run 返回 id、case（原样的 manifest.scenario）、exit_code（恢复后的最终退出码）、dataset_sha256、observed_paths（独立客户端枚举的最终相对路径，含目录）及下文证据。迁移 source_hashes、target_hashes 为相对路径到 SHA-256 的映射。引擎对照本地生成的清单核对路径和散列。缺少驱动时单例退出码为 2，查看 evidence/<run-id>/<case-id>/verdict.json。
+新增用例的 steps 和 checks 使用 kind=driver。按 steps 顺序执行，prepare/run/restore 共享 manifest，run 返回 id、case（原样的 manifest.scenario）、exit_code（恢复后的最终退出码）、dataset_sha256、observed_paths（独立客户端枚举的最终相对路径，含目录）及下文证据。迁移 source_hashes、target_hashes 为相对路径到 SHA-256 的映射。迁移使用 delete_target=false，D2 目标必须保留删除和重命名前的旧路径及原始内容。引擎用 baseline 叠加 after 校验目标，拒绝其他多余文件。缺少驱动时单例退出码为 2，查看 evidence/<run-id>/<case-id>/verdict.json。
 
 ## 新矩阵的执行约定
 
@@ -44,6 +44,12 @@ python3 -m fixtures.smb_tree verify --dir /tmp/fi-example/dataset --datasets D1 
 - 普通场景不注入。业务网和管理网分别隔离，保留另一路探针和带外通道。单节点逐台覆盖启动前下电、执行节点中途下电、非执行节点中途下电，核对实际角色。整集群须同时离线，再恢复至健康后复跑。硬断电以带外电源状态为准。进程突然消失时由外部观察者取证，不要求死进程发送回调。
 - SMB 故障由服务端测试共享或隔离代理制造。临时断连恢复不计错，永久权限、共享、配额、发布失败按指定路径和原因计错。终态失败先收集失败轮，恢复后再核最终结果。
 - run 返回字段以 nightly.verify 为准。expected_errors 来自注入计划与独立观察，按执行 ID 和批次去掉重投，callback 来自 HTTP 捕获，ch_report 和 ch_rows 独立查询 CH，expected_rows 根据数据集清单和增量变更生成唯一规范记录，含路径、状态、版本和代次。源目标散列由独立客户端读取。禁用从实际结果反推期望。双进程本地测试不接 CH。
+
+## 真实任务入口
+
+使用 `cargo test --locked -p app --features lab-fault-injection --test scan_resume --test copy_generation_result --no-run` 构建真实任务回调入口。调试版集成测试进程设置 `RUST_MIN_STACK=8388608`，避免增量轮的大型 future 耗尽测试线程栈。
+
+扫描入口为 scan_generation_callback_entrypoint，仅续扫轮设置 LAB_SCAN_CALLBACK_RESUME。迁移入口为 copy_generation_callback_entrypoint，按 start.transfer_mode 显式选择传输方式。checkpoint 设置 LAB_COPY_RESULT_RESUME=1，direct 应移除此变量。增量基线使用和 start 相同的配置。CIFS 续迁需在专属临时目录预检 READ_CONTROL、WRITE_DAC 以及受保护 DACL 写入和读回一致性，不能保持时报告环境不支持。CIFS 目标不支持 Direct，全量和增量也必须使用 Checkpoint。是否执行增量由同一作业是否存在已提交基线决定。只有断点续迁用例要求先形成中断证据。使用每个用例独占的 ClickHouse 数据库和工作目录，禁止跨用例混用固定作业 ID。
 
 ## 恢复证据与超时
 

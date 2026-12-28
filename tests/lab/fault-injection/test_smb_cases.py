@@ -33,6 +33,32 @@ class Catalog(unittest.TestCase):
         self.assertEqual(report["by_type"], {"FT": 12, "FI": 152, "MT": 1})
         self.assertNotIn("FT_STD", str(report["matrix"]["phase_x_protocol_path"]))
 
+    def test_explicit_transfer_mode(self):
+        for c in nightly.engine.load_cases():
+            if "scenario" not in c.raw:
+                continue
+            scenario = c.raw["scenario"]
+            start, = [step for step in c.steps if step["name"] == "start"]
+            if scenario["phase"].endswith(".incremental"):
+                baseline, = [step for step in c.steps if step["name"] == "commit-baseline"]
+                self.assertEqual(baseline, {**{k: v for k, v in start.items() if k != "phase"},
+                                             "name": "commit-baseline"})
+            if scenario["phase"].startswith("scan."):
+                self.assertEqual(start["resume"], scenario["phase"] == "scan.resume")
+                continue
+            expected = ("checkpoint" if scenario["path"].endswith("smb-rs")
+                        or scenario["phase"] == "migrate.resume" else "direct")
+            self.assertIs(start["delete_target"], False)
+            self.assertEqual(start["transfer_mode"], expected, c.id)
+
+    def test_resume_requires_durable_partial_file(self):
+        case = next(c for c in nightly.matrix() if c["phase"] == "migrate.resume" and c["fault"] == "normal")
+        for size, name in [(1, "large file.bin"), (96 * 1024**2, "large file.bin"),
+                           (64 * 1024**2, "wrong.bin")]:
+            with self.assertRaisesRegex(ValueError, "durable prefix"):
+                nightly.verify(case, dict(case=case, client="smb-rs", resume_started=True,
+                                         checkpoint_before=size, checkpoint_file="SMB 专项/" + name))
+
     def test_numbered_selection(self):
         cases = nightly.engine.load_cases()
         for key, fault in [("FT_STD-FSCAN_CIFS-0001", "normal"),
@@ -57,6 +83,10 @@ class Catalog(unittest.TestCase):
             self.assertNotEqual(before["root-file003"]["sha256"], after["root-file003"]["sha256"])
             self.assertNotIn("root-file001", after)
             self.assertEqual(before["root-file002"], after["dir001/renamed.txt"])
+            target = nightly.expected_target(spec)
+            self.assertEqual(set(target) - set(after), {"root-file001", "root-file002"})
+            for path in target:
+                self.assertEqual(target[path], (after if path in after else before)[path]["sha256"])
             self.assertIn("SMB 专项/空目录", spec["after"]["dirs"])
             (root / "after/SMB 专项/empty.bin").write_bytes(b"x")
             with self.assertRaises(ValueError):
@@ -86,7 +116,7 @@ else:
         dataset_sha256=payload["dataset_sha256"], observed_paths=paths, exit_code=0,
         execution="one", callback=report, ch_report=report, expected_errors=[],
         expected_rows=paths, ch_rows=paths, committed=True, premature_commit=False,
-        source_hashes=hashes, target_hashes=hashes, partial_files=[], checkpoint_before=1,
+        source_hashes=hashes, target_hashes=hashes, partial_files=[], checkpoint_before=67108864, checkpoint_file="SMB 专项/large file.bin",
         resume_started=True)))
 ''')
             driver.chmod(0o700)

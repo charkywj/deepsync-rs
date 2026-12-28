@@ -162,7 +162,7 @@ tests/lab/fault-injection/
 | `D1` | 固定树 1000 条目 = 30 目录 + 970 文件(20 目录×27 文件、10 目录×26 文件、170 根文件);内容按相对路径 SHA-256 扩展生成(跨机器确定);`manifest.json` 记录全部 size/sha256 | 扫描全量/续扫、断电恢复对账基准 | `fixtures/d1_tree/build.py`(幂等:`build`/`verify`/`count`) |
 | `D2` | 在 D1 完成基线后的变更集:新增、修改、删除、改名、同尺寸覆写、(S3)版本槽变化 | 增量扫描/增量迁移 | [smb_tree.py](../../tests/lab/fault-injection/fixtures/smb_tree.py) 已实现文件树五类变更，S3 版本槽仍待实现 |
 | `D3` | 6MiB 大文件 + 小文件混合,配合 `--qos 64KiB/s --block-size 64KiB` | 断点续迁的中断窗口(防"其实已传完"假阳性,手法同 `test_remote_process_e2e_resume_after_sender_kill`) | `fixtures/d3_window/build.py`(已实现,幂等:`build`/`verify`/`count`) |
-| `D6` | 空文件、空目录、含空格及中文的 12 层深路径、8 MiB 确定性文件 | 全部 SMB 用例叠加到基础树 | fixtures/smb_tree.py |
+| `D6` | 空文件、空目录、含空格及中文的 12 层深路径、8 MiB 确定性文件，续迁时使用 96 MiB 以越过 64 MiB 检查点门槛 | 全部 SMB 用例叠加到基础树 | fixtures/smb_tree.py |
 | `D5` | 64 MiB 确定性文件，分片 8 MiB | S3 multipart | fixtures/d5.py |
 | `D4` | 高基数目录树(可选,性能门禁) | 性能/规模回归 | 复用 `SCAN_PERF_*` 预置约定 |
 

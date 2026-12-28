@@ -48,6 +48,8 @@ def build_case(scenario):
         datasets.append("D2")
     datasets.append("D6")
     pre = ["isolated-lab", "watchdog", "clickhouse-3node", "smb-rs", "http-capture"]
+    if resume and not scan and path.endswith("smb-rs"):
+        pre.append("protected-checkpoint-dacl")
     if layer == "host-power":
         pre.append("out-of-band-power")
     if layer == "storage-network":
@@ -58,11 +60,20 @@ def build_case(scenario):
         steps.append(dict(kind="driver", name=name, **args))
 
     step("stage", datasets=datasets, path=path, client="smb-rs")
+    options = ({"resume": resume} if scan else {
+        "delete_target": False,
+        "transfer_mode": "checkpoint" if resume or path.endswith("smb-rs") else "direct",
+    })
     if incremental:
-        step("commit-baseline")
+        step("commit-baseline", **options)
         step("apply-delta", dataset="D2")
     if resume:
-        step("interrupt-after-checkpoint")
+        if scan:
+            step("interrupt-after-checkpoint", resume=True, trigger="durable-scan-cursor")
+        else:
+            step("interrupt-after-checkpoint", transfer_mode="checkpoint",
+                 trigger="durable-destination-pointer", min_bytes=64 * 1024 * 1024,
+                 file="SMB 专项/large file.bin", qos="4MiB/s")
     if layer == "storage-rpc":
         target = "target" if path.startswith("local") or fault in (
             "disk-full", "rename-denied", "sharing-violation") else "source"
@@ -72,7 +83,7 @@ def build_case(scenario):
         target = scenario.get("node", "cluster")
     if startup:
         step("inject", target=target, **scenario)
-    step("start", phase=phase)
+    step("start", phase=phase, **options)
     if not normal and not startup:
         step("inject", target=target, trigger="progress-in-open-interval-0-1", **scenario)
     if not normal:
