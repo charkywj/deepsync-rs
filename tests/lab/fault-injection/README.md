@@ -2,11 +2,37 @@
 
 由 .github/workflows/nightly.yml 在专用 deepsync-isolated-lab runner 上串行运行 nightly.py。需要独占网络命名空间、tc 权限、预装 Rust 和带外控制器。禁止把共享 VM 104 或共享集群绑定到该 runner。历史工作区副本只用于查阅旧证据。
 
-9 个 manifest 中 3 个使用本地引擎，其余 6 个和新增矩阵走隔离驱动。coverage.py 只统计 manifest 设计，执行状态看本次 CI 日志和 verdict。缺失驱动返回非零。未部署驱动前不可宣称具备集群验收能力。
+清单共 165 个编号，含 12 个正常用例、152 个故障用例、1 个元用例。3 个使用本地引擎，其余 162 个走隔离驱动。coverage.py 只统计 manifest 设计，执行状态看本次 CI 日志和 verdict。缺失驱动返回非零。未部署驱动前不可宣称具备集群验收能力。
+
+## 查询和运行
+
+在 tests/lab/fault-injection 目录运行以下命令。
+
+```bash
+python3 run-fault-case.py --list --keywords phase=scan.incremental,dataset=D6
+python3 run-fault-case.py --describe --case FI_PWR-ISYNC_CIFS_LOC-0010
+python3 run-fault-case.py --dry-run --case FI_NET-CSCAN_CIFS-0002
+python3 run-fault-case.py --run --case FT_STD-FSCAN_CIFS-0001
+python3 coverage.py --json
+python3 -m unittest discover
+```
+
+[smb-lisa.json](manifest/smb-lisa.json) 保存全部 156 个独立用例。修改 [smb_cases.py](smb_cases.py) 后运行 `python3 smb_cases.py` 并提交两者。编号由阶段、协议和显式序号决定。加载时检查生成结果是否一致，发现字段遗漏、编号漂移或重复即拒绝运行。单例与 nightly.py 共用清单、执行路径和验收逻辑。隔离驱动读 runner 环境配置，CLI 的 --var 仅适用于本地引擎。
 
 ## 隔离驱动协议
 
-runner 预置 LISA_FI_DRIVER 可执行文件路径。调用 DRIVER prepare|run|restore WORKDIR，标准输入为同一 JSON 用例，标准输出仅允许 JSON。prepare 只检查目标隔离、独立控制通道和预置自动恢复，返回 isolated=true、watchdog_armed=true。run 执行测试并采集证据。restore 幂等撤销故障、启动全部节点、检查服务及副本健康，返回 healthy=true。控制器必须在 job 取消、主机退出时独立恢复。禁止在输出中包含凭据。旧 manifest 传入 manifest 字段，驱动按 steps/checks 执行，返回 id、按 verify 命名的 checks 和 multipart 实际命中次数及残留上传列表。
+runner 预置 LISA_FI_DRIVER 可执行文件路径。调用 DRIVER prepare|run|restore WORKDIR，标准输入为同一 JSON 用例，标准输出仅允许 JSON。prepare 只检查目标隔离、独立控制通道和预置自动恢复，返回 isolated=true、watchdog_armed=true。run 执行测试并采集证据。restore 幂等撤销故障、启动全部节点、检查服务及副本健康，返回 healthy=true。控制器必须在 job 取消、主机退出时独立恢复。禁止在输出中包含凭据。所有用例定义通过 manifest 字段传入，驱动按 steps/checks 执行，返回 id、按 verify 命名的 checks 和 multipart 实际命中次数及残留上传列表。
+
+## 数据集和驱动返回值
+
+```bash
+python3 -m fixtures.smb_tree build --dir /tmp/fi-example/dataset --datasets D1 D2 D6
+python3 -m fixtures.smb_tree verify --dir /tmp/fi-example/dataset --datasets D1 D2 D6
+```
+
+新增用例及原有 D2 用例自动在 WORKDIR/dataset 下生成 baseline 和 manifest.json。D2 另有 after 及 changes，驱动先提交 baseline，按 changes 在原源树上变更，再对照 after。D6 与基础树合并。请求中的 dataset_sha256 为清单摘要，驱动独立校验已部署内容后返回该摘要。工作目录随运行结束删除，证据目录保留 dataset.json。
+
+新增用例的 steps 和 checks 使用 kind=driver。按 steps 顺序执行，prepare/run/restore 共享 manifest，run 返回 id、case（原样的 manifest.scenario）、exit_code（恢复后的最终退出码）、dataset_sha256、observed_paths（独立客户端枚举的最终相对路径，含目录）及下文证据。迁移 source_hashes、target_hashes 为相对路径到 SHA-256 的映射。引擎对照本地生成的清单核对路径和散列。缺少驱动时单例退出码为 2，查看 evidence/<run-id>/<case-id>/verdict.json。
 
 ## 新矩阵的执行约定
 

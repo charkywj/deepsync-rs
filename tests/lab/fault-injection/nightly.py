@@ -1,6 +1,8 @@
 """Nightly inventory and independent assertions for isolated lab observations."""
 import importlib
-import itertools
+import shutil
+from fixtures.smb_tree import prepare
+from smb_cases import PHASES
 import json
 import os
 from pathlib import Path
@@ -10,24 +12,11 @@ import tempfile
 import uuid
 
 engine = importlib.import_module("run-fault-case")
-PHASES = [f"{op}.{mode}" for op in ("scan", "migrate") for mode in ("full", "incremental", "resume")]
 LOCAL = {"MT_DSET-ANY-0001", "FI_PRC-CSYNC_LOC_LOC-0001", "FI_NET-FSYNC_LOC_LOC-0001"}
 
 
 def matrix():
-    for phase in PHASES:
-        paths = ["smb-rs->local"]
-        if phase.startswith("migrate"):
-            paths += ["local->smb-rs", "smb-rs->smb-rs"]
-        for path in paths:
-            faults = ["normal", "business-loss", "management-loss", "cluster-power",
-                      "access-denied", "session-reset", "share-unavailable"]
-            if path.endswith("smb-rs"):
-                faults += ["disk-full", "rename-denied", "sharing-violation"]
-            for fault in faults:
-                yield dict(phase=phase, path=path, fault=fault)
-        for node, role in itertools.product(range(3), ["executor", "peer", "before-start"]):
-            yield dict(phase=phase, path=paths[0], fault="node-power", node=node, role=role)
+    return (c.raw["scenario"] for c in engine.load_cases() if "scenario" in c.raw)
 
 
 def require(ok, field):
@@ -110,7 +99,7 @@ def verify_power(case, data):
 
 def verify_restore(case, result):
     require(result["healthy"] is True, "health")
-    if case.get("fault") in ("node-power", "cluster-power") or (
+    if case.get("manifest", {}).get("scenario", case).get("fault") in ("node-power", "cluster-power") or (
             case.get("manifest", {}).get("id") == "FI_PWR-FSYNC_NFS3_LOC-0001"):
         require(sorted(result["healthy_replica_nodes"]) == [0, 1, 2], "replica health")
 
@@ -118,6 +107,9 @@ def verify_restore(case, result):
 def verify(case, data):
     if "manifest" in case:
         spec = case["manifest"]
+        if "scenario" in spec:
+            require(data["id"] == spec["id"] and data["exit_code"] == 0, "case outcome")
+            return verify(spec["scenario"], data)
         require(data["id"] == spec["id"], "manifest")
         for check in spec["keywords"]["verify"]:
             require(data["checks"][check] is True, check)
@@ -174,21 +166,42 @@ def verify(case, data):
                 and not data["partial_files"], "target")
 
 
-def isolated(driver, case):
-    evidence = engine.EVIDENCE_ROOT / uuid.uuid4().hex
+def isolated(driver, case, evidence=None):
+    spec = case.get("manifest", {})
+    if evidence is None:
+        evidence = engine.EVIDENCE_ROOT / uuid.uuid4().hex / spec.get("id", "driver")
     evidence.mkdir(mode=0o700, parents=True)
     (evidence / "case.json").write_text(json.dumps(case))
     with tempfile.TemporaryDirectory() as work:
+        if "scenario" in spec or "D2" in spec.get("keywords", {}).get("dataset", []):
+            root = Path(work) / "dataset"
+            digest = prepare(root, spec["keywords"]["dataset"])
+            case = dict(case, dataset_sha256=digest)
+            shutil.copyfile(root / "manifest.json", evidence / "dataset.json")
+
         def call(action, timeout):
             out = subprocess.run([driver, action, work], input=json.dumps(case), text=True,
                                  stdout=subprocess.PIPE, timeout=timeout, check=True)
             result = json.loads(out.stdout)
             (evidence / (action + ".json")).write_text(json.dumps(result))
             return result
+
         ready = call("prepare", 60)
         require(ready["isolated"] is True and ready["watchdog_armed"] is True, "isolation")
         try:
-            verify(case, call("run", 1800))
+            total = engine.parse_duration(spec.get("budget", {}).get("total"), 1800)
+            result = call("run", total)
+            if "dataset_sha256" in case:
+                require(result["dataset_sha256"] == case["dataset_sha256"], "dataset identity")
+                fixture = json.loads((evidence / "dataset.json").read_text())
+                final = fixture.get("after", fixture["baseline"])
+                if "scenario" in spec:
+                    require(sorted(result["observed_paths"]) == sorted(final["dirs"] + list(final["files"])),
+                            "independent path inventory")
+                    if spec["scenario"]["phase"].startswith("migrate"):
+                        require(result["source_hashes"] == {k: v["sha256"] for k, v in final["files"].items()},
+                                "fixture bytes")
+            verify(case, result)
         finally:
             try:
                 verify_restore(case, call("restore", 1200))
@@ -196,28 +209,48 @@ def isolated(driver, case):
                 raise RuntimeError("restore failed, stop suite and recover lab") from exc
 
 
-def main():
-    failed = False
-    for c in engine.load_cases():
-        issues = engine.validate_structure(c)
-        require(c.gate == "nightly" and not issues, (c.id, issues))
-        if c.id in LOCAL:
-            failed |= engine.run_case(c, {}) != 0
+def run_isolated(c):
     driver = os.getenv("LISA_FI_DRIVER")
-    inventory = list(matrix()) + [{"manifest": c.raw} for c in engine.load_cases() if c.id not in LOCAL]
-    for case in inventory:
-        label = case.get("manifest", {}).get("id", case)
-        if not driver:
-            print("blocked", label, "missing LISA_FI_DRIVER")
-            failed = True
-            continue
-        try:
-            isolated(driver, case)
-            print("passed", label)
-        except (ValueError, KeyError, subprocess.SubprocessError, OSError) as exc:
-            print("failed", label, type(exc).__name__)
-            failed = True
-    return int(failed)
+    evidence = engine.EVIDENCE_ROOT / uuid.uuid4().hex / c.id
+    verdict = dict(case_id=c.id, started_at=engine.utcnow(), status="failed")
+    try:
+        if not driver or not shutil.which(driver):
+            evidence.mkdir(mode=0o700, parents=True)
+            verdict.update(status="blocked", reason="missing executable LISA_FI_DRIVER")
+            return 2
+        isolated(driver, {"manifest": c.raw}, evidence)
+        verdict["status"] = "passed"
+        return 0
+    except (ValueError, KeyError, TypeError, subprocess.SubprocessError, OSError) as exc:
+        verdict["reason"] = type(exc).__name__
+        return 1
+    finally:
+        if evidence.is_dir():
+            engine.finish_verdict(verdict, evidence, verdict["status"])
+        print(verdict["status"], c.id, verdict.get("reason", ""), evidence)
+
+
+def run_selected(cases, overrides):
+    for c in cases:
+        issues = engine.validate_structure(c)
+        if issues:
+            raise engine.Blocked(f"{c.id}: {issues}")
+    status = 0
+    for c in cases:
+        if c.id in LOCAL:
+            result = engine.run_case(c, overrides)
+        else:
+            with engine.acquire_lock():
+                result = run_isolated(c)
+        status = max(status, result)
+    return status
+
+
+def main():
+    cases = engine.load_cases()
+    require(LOCAL <= {c.id for c in cases}, "missing local cases")
+    require(all(c.gate == "nightly" for c in cases), "non-nightly case")
+    return run_selected(cases, {})
 
 
 if __name__ == "__main__":

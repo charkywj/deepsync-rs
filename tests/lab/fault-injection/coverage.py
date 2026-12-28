@@ -7,7 +7,7 @@
   python3 coverage.py --strict  目标矩阵存在缺口时非零退出(供 CI 非阻塞张贴)
 
 说明:
-- 数据来源为 manifest/*.json 的 keywords;本文件不 import 引擎,保持零依赖独立可跑。
+- 数据来源为 manifest/*.json 的 keywords;复用引擎的清单检查。
 - TARGET_GRID 是设计期目标矩阵(见设计文档 §6/§7),扩关键字词表时必须同步更新。
 - happy-path 协议对(run-e2e.sh / single-process-matrix 承担)不在本报告统计内,
   避免把无故障注入的兼容矩阵误读为故障覆盖。
@@ -16,15 +16,13 @@
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import sys
 import time
 from collections import defaultdict
-from pathlib import Path
 from typing import Any, Dict, List
 
-ENGINE_DIR = Path(__file__).resolve().parent
-MANIFEST_DIR = ENGINE_DIR / "manifest"
 
 # 设计期目标矩阵:(phase, fault_layer) 期望至少一个故障用例。
 TARGET_GRID = [
@@ -36,7 +34,7 @@ TARGET_GRID = [
     ("scan.resume", "process"),
     ("scan.resume", "storage-network"),
     ("migrate.full", "transport-quic"),
-    ("migrate.full", "storage-network"),   # FI_NET-FSYNC_NFS3_LOC-0001(双进程网络分区)
+    ("migrate.full", "storage-network"),   # FI_NET-FSYNC_LOC_LOC-0001(双进程网络分区)
     ("migrate.full", "host-power"),        # FI_PWR-FSYNC_NFS3_LOC-0001(LiSA 3 节点集群随机关停一个节点)
     ("migrate.full", "db-write"),
     ("migrate.incremental", "storage-rpc"),  # FI_RPC-ISYNC_NFS3_NFS40-0001
@@ -49,15 +47,18 @@ TARGET_GRID = [
 ]
 
 
+# Include each SMB phase and fault family even when a manifest is incomplete.
+for operation in ("scan", "migrate"):
+    for mode in ("full", "incremental", "resume"):
+        for family in ("host-power", "storage-network", "storage-rpc"):
+            target = (f"{operation}.{mode}", family)
+            if target not in TARGET_GRID:
+                TARGET_GRID.append(target)
+
+
 def load_cases() -> List[Dict[str, Any]]:
-    cases: List[Dict[str, Any]] = []
-    for path in sorted(MANIFEST_DIR.glob("*.json")):
-        data = json.loads(path.read_text(encoding="utf-8"))
-        for item in data.get("cases", []):
-            item = dict(item)
-            item["_manifest"] = str(path.relative_to(ENGINE_DIR))
-            cases.append(item)
-    return cases
+    engine = importlib.import_module("run-fault-case")
+    return [dict(case.raw, _manifest=case.source) for case in engine.load_cases()]
 
 
 def as_list(value: Any) -> List[str]:
@@ -77,10 +78,13 @@ def build_report(cases: List[Dict[str, Any]]) -> Dict[str, Any]:
     by_dataset: Dict[str, int] = defaultdict(int)
     by_verify: Dict[str, int] = defaultdict(int)
     wildcard: List[str] = []
+    normal = defaultdict(list)
+    by_type = defaultdict(int)
     for case in cases:
         keywords = case.get("keywords", {})
         case_id = case.get("id", "?")
         phase = str(keywords.get("phase"))
+        by_type[case_id.split("_")[0]] += 1
         by_gate[str(case.get("gate"))] += 1
         for dataset in as_list(keywords.get("dataset")):
             by_dataset[dataset] += 1
@@ -90,6 +94,9 @@ def build_report(cases: List[Dict[str, Any]]) -> Dict[str, Any]:
         if "*" in paths:
             wildcard.append(case_id)
         phase_layer[phase][str(keywords.get("fault_layer"))].append(case_id)
+        if case_id.startswith("FT_"):
+            normal[phase].append(case_id)
+            continue
         for path in paths:
             if path != "*":
                 phase_path[phase][path].append(case_id)
@@ -105,6 +112,8 @@ def build_report(cases: List[Dict[str, Any]]) -> Dict[str, Any]:
     return {
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "cases_total": len(cases),
+        "by_type": dict(by_type),
+        "normal_cases": dict(normal),
         "by_gate": dict(sorted(by_gate.items())),
         "by_dataset": dict(sorted(by_dataset.items())),
         "by_verify": dict(sorted(by_verify.items())),
@@ -144,13 +153,16 @@ def print_text(report: Dict[str, Any]) -> None:
             print(line)
         print()
 
+    print("按类型统计", report["by_type"])
+    for phase, ids in sorted(report["normal_cases"].items()):
+        print(f"  [normal] {phase}: {', '.join(ids)}")
     matrix = report["matrix"]["phase_x_fault_layer"]
     layers = sorted({layer for row in matrix.values() for layer in row})
     render_matrix("phase × fault_layer(单元格为用例 ID)", matrix, layers, "")
     path_matrix = report["matrix"]["phase_x_protocol_path"]
     paths = sorted({path for row in path_matrix.values() for path in row})
     if paths:
-        render_matrix("phase × protocol_path", path_matrix, paths, "仅故障用例;happy-path 由 run-e2e.sh / single-process-matrix 承担")
+        render_matrix("phase × protocol_path", path_matrix, paths, "仅故障用例，正常用例单独统计")
     grid = report["target_grid"]
     print(f"目标矩阵覆盖: {len(grid['covered'])}/{len(grid['covered']) + len(grid['missing'])}")
     for entry in grid["covered"]:

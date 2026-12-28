@@ -54,7 +54,8 @@ HOOK_DIR = ENGINE_DIR / "hooks"
 EVIDENCE_ROOT = ENGINE_DIR / "evidence"
 
 GATES = ("ci", "nightly", "release", "manual")
-REQUIRED_KEYWORDS = ("phase", "fault_layer", "verify")
+REQUIRED_KEYWORDS = ("phase", "fault_layer", "fault_point", "fault_mode", "protocol_path",
+                     "ch_deployment", "verify", "dataset")
 STEP_KINDS = ("spawn", "expect-exit", "hook", "sleep")
 CHECK_KINDS = ("command", "hook")
 MEASUREMENT_KEYS = ("detection_ms", "recovery_ms", "cancel_ms", "injection_target", "injection_method")
@@ -96,11 +97,18 @@ def utcnow() -> str:
 def load_cases(manifest_dir: Path = MANIFEST_DIR) -> List[Case]:
     cases: List[Case] = []
     seen: Dict[str, str] = {}
+    if manifest_dir == MANIFEST_DIR and not (manifest_dir / "smb-lisa.json").is_file():
+        raise Blocked("missing smb-lisa.json")
     for path in sorted(manifest_dir.glob("*.json")):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except json.JSONDecodeError as exc:
             raise Blocked(f"{path.name}: JSON 解析失败: {exc}") from exc
+        if path.name == "smb-lisa.json":
+            from smb_cases import generate
+            expected = sorted(generate(), key=lambda item: item["id"])
+            if data.get("cases") != expected:
+                raise Blocked("SMB manifest 不完整或编号漂移，请核对 smb_cases.py 与生成结果")
         for index, item in enumerate(data.get("cases", [])):
             source = f"{path.name}#{index}"
             if not isinstance(item, dict) or "id" not in item:
@@ -225,6 +233,18 @@ NATIVE_PRECONDITIONS = {
 
 def validate_structure(case: Case) -> List[str]:
     problems: List[str] = []
+    if not re.fullmatch(r"(FT_STD|FI_(PRC|QUC|RPC|NET|DBW|CBH|PWR)|MT_(DSET|ENG)|PR_(LOAD|LAT))-[A-Z0-9_]+-[0-9]{4}", case.id):
+        problems.append("invalid case ID")
+    if not all((case.title, case.preconditions, case.steps, case.checks, case.cleanup,
+                case.budget.get("total"), case.dataset in case.keywords["dataset"])):
+        problems.append("missing case metadata")
+    if "scenario" in case.raw:
+        from smb_cases import build_case
+        if case.raw != build_case(case.raw["scenario"]):
+            problems.append("case differs from canonical SMB plan")
+        if {check["verify"] for check in case.checks} != set(case.keywords["verify"]):
+            problems.append("missing driver checks")
+        return problems
     for key, value in case.variables.items():
         if not isinstance(key, str) or not isinstance(value, str):
             problems.append(f"variables.{key}: 必须为字符串键值")
@@ -640,6 +660,12 @@ def run_case(case: Case, overrides: Dict[str, str]) -> int:
 
 
 def dry_run(case: Case, overrides: Dict[str, str]) -> None:
+    from nightly import LOCAL
+    if case.id not in LOCAL:
+        print(json.dumps(case.raw, ensure_ascii=False, indent=1))
+        if not shutil.which(os.getenv("LISA_FI_DRIVER", "")):
+            print("[BLOCKER] missing executable LISA_FI_DRIVER")
+        return
     provisional = EVIDENCE_ROOT / "<run-id>" / case.id
     variables = build_variables(case, provisional, "<run-id>", overrides)
     warnings, blockers = preflight(case, variables)
@@ -717,7 +743,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             key, value = item.split("=", 1)
             overrides[key] = value
         if args.list:
-            list_cases([case for case in cases if not args.gate or case.gate == args.gate])
+            matched = select(cases, args.case, parse_keywords(args.keywords) if args.keywords else None)
+            list_cases([case for case in matched if not args.gate or case.gate == args.gate])
             return 0
         if not (args.case or args.keywords or args.gate):
             raise Blocked("--describe/--dry-run/--run 需要 --case、--keywords 或 --gate 选取用例")
@@ -733,11 +760,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             for case in selected:
                 dry_run(case, overrides)
             return 0
-        exit_code = 0
-        for case in selected:
-            exit_code = max(exit_code, run_case(case, overrides))
-        return exit_code
-    except Blocked as exc:
+        from nightly import run_selected
+        return run_selected(selected, overrides)
+    except (Blocked, RuntimeError) as exc:
         print(f"blocked: {exc}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:
@@ -745,4 +770,5 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 
 if __name__ == "__main__":
+    sys.modules["run-fault-case"] = sys.modules[__name__]
     sys.exit(main())

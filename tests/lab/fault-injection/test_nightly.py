@@ -17,7 +17,7 @@ class Contracts(unittest.TestCase):
             self.assertEqual([], n.engine.validate_structure(c))
 
     def test_invalid_observations(self):
-        case = next(n.matrix())
+        case = next(c for c in n.matrix() if c["phase"] == "scan.full" and c["fault"] == "normal")
         report = dict(execution="x", errors=[], error_count=0)
         data = dict(case=case, client="smb-rs", execution="x", expected_errors=[],
                     callback=report, ch_report=report, expected_rows=["a"], ch_rows=["a"],

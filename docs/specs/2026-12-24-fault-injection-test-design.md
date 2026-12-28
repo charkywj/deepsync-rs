@@ -7,7 +7,7 @@
 - 设计日期:2026-12-24
 - 输入:附录 A(现状覆盖分析快照,原 `deepsync-fault-injection-analysis.md` 已并入本文档)
 - 约束来源:仓库 [项目指令](../../AGENTS.md)(双进程无库、约 3 秒扫描窗口)、[外部依赖故障约束](../external-dependency-failures.md)(「真实故障注入」报告字段)
-- 配套 scaffold:[故障测试目录](../../tests/lab/fault-injection/)(manifest 驱动的引擎 + 覆盖报告 + D1 数据集构建器)
+- 配套 scaffold:[故障测试目录](../../tests/lab/fault-injection/)(用例清单、执行引擎、覆盖报告与数据集构建器)
 
 ## 1. 设计目标与硬约束
 
@@ -50,14 +50,14 @@
 | 维度 | 取值 | 来源/说明 |
 | --- | --- | --- |
 | `phase` | `scan.full` `scan.incremental` `scan.resume` `migrate.full` `migrate.incremental` `migrate.resume` `finalize` `cancel` `takeover` `infra` | 业务阶段;`infra` 为元用例保留值 |
-| `fault_layer` | `process` `transport-quic` `storage-rpc` `storage-network` `db-write` `callback-http` `host-power` `none` | 注入层;`none` 为元用例保留值 |
+| `fault_layer` | `process` `transport-quic` `storage-rpc` `storage-network` `db-write` `callback-http` `host-power` `none` | 注入层;`none` 用于正常及元用例 |
 | `fault_point` | `startup` `mid-round` `post-checkpoint` `in-flight-batch` `pre-commit` `post-commit` `cancel-window` `none` | 注入时机,对应 crates/app 测试函数现有 `startup_*`/`running_*`/`batch_*` 命名(plan_tests/request_tests/cancellation_tests) |
-| `fault_mode` | `kill` `disconnect` `stall` `loss` `reject` `flash` `corrupt` `delay` `recover` `poweroff` `none` | 复用现有 flash/lost/disconnect/stall/reject;`poweroff` 为 host 层扩展 |
+| `fault_mode` | `kill` `disconnect` `stall` `loss` `reject` `flash` `corrupt` `delay` `reset` `recover` `poweroff` `none` | 复用现有 flash/lost/disconnect/stall/reject;`poweroff` 为 host 层扩展 |
 | `protocol_path` | `local` `nfs3` `nfs40` `nfs41` `cifs_fas2750` `s3_standard` `s3_dxn` `hdfs`(有向对 `A->B`,`*` 表不限) | 即 `run-single-process-matrix.sh` 的 profiles 词表 |
 | `ch_deployment` | `single` `cluster-2x2` `cluster-3node` `none` | `none` 用于双进程无库用例(硬约束 1);`cluster-3node` 为 LiSA 3 节点集群,节点清单由用例变量提供(当前 lab:10.131.5.2/3/4) |
 | `verify` | `exit` `report-stats` `callback-payload` `callback-error-count` `ch-rows` `target-bytes` `no-dup-events` `no-skips` `resume-completeness` `identity-stable` `idempotent` `dataset-identity` `interruption` | 逐条校验点索引 |
 | `gate` | `ci` `nightly` `release` `manual` | 执行门禁;`manual` 含 PVE 等需人工授权的操作 |
-| `dataset` | `D1` `D2` `D3` `D4` | 夹具 ID,见 §5 |
+| `dataset` | `D1` `D2` `D3` `D4` `D5` `D6` | 夹具 ID,见 §5 |
 
 #### 用例编码规则(通用,适用全部 lab 用例)
 
@@ -119,7 +119,7 @@ experiment timeout、Jepsen 的有界检测断言)。
 
 以仓库中的完整实例 [scan-fault.json](../../tests/lab/fault-injection/manifest/scan-fault.json) 为准。断电后保留 CH 和 checkpoint 快照，恢复并等待 NFS ready 后执行 resume。cleanup 独立预留 1200 秒，重复上电必须幂等。恢复失败判失败。声明的 verify 必须关联 check 或退出码步骤。
 
-step/check 的 `kind=hook` 委托 `hooks/<name>.py`(契约见 scaffold README);hook 缺失时 preflight
+本地引擎 step/check 的 `kind=hook` 委托 `hooks/<name>.py`(契约见 scaffold README);hook 缺失时 preflight
 明确报 blocker,`--run` 拒绝执行(exit 2 = blocked)。模板变量:`${ENGINE_DIR}` `${EVIDENCE_DIR}`
 `${RUN_ID}` `${CASE_ID}` `${DATASET_DIR}` `${DEEPSYNC_BIN}` 及环境变量,可 `--var` 覆盖;
 未解析变量在 preflight 即报错。
@@ -160,8 +160,9 @@ tests/lab/fault-injection/
 | ID | 内容 | 用途 | 构建 |
 | --- | --- | --- | --- |
 | `D1` | 固定树 1000 条目 = 30 目录 + 970 文件(20 目录×27 文件、10 目录×26 文件、170 根文件);内容按相对路径 SHA-256 扩展生成(跨机器确定);`manifest.json` 记录全部 size/sha256 | 扫描全量/续扫、断电恢复对账基准 | `fixtures/d1_tree/build.py`(幂等:`build`/`verify`/`count`) |
-| `D2` | 在 D1 完成基线后的变更集:新增、修改、删除、改名、同尺寸覆写、(S3)版本槽变化 | 增量扫描/增量迁移 | 规划中:builder 待实现,变更以脚本声明、执行后落 manifest |
+| `D2` | 在 D1 完成基线后的变更集:新增、修改、删除、改名、同尺寸覆写、(S3)版本槽变化 | 增量扫描/增量迁移 | [smb_tree.py](../../tests/lab/fault-injection/fixtures/smb_tree.py) 已实现文件树五类变更，S3 版本槽仍待实现 |
 | `D3` | 6MiB 大文件 + 小文件混合,配合 `--qos 64KiB/s --block-size 64KiB` | 断点续迁的中断窗口(防"其实已传完"假阳性,手法同 `test_remote_process_e2e_resume_after_sender_kill`) | `fixtures/d3_window/build.py`(已实现,幂等:`build`/`verify`/`count`) |
+| `D6` | 空文件、空目录、含空格及中文的 12 层深路径、8 MiB 确定性文件 | 全部 SMB 用例叠加到基础树 | fixtures/smb_tree.py |
 | `D5` | 64 MiB 确定性文件，分片 8 MiB | S3 multipart | fixtures/d5.py |
 | `D4` | 高基数目录树(可选,性能门禁) | 性能/规模回归 | 复用 `SCAN_PERF_*` 预置约定 |
 
@@ -191,11 +192,9 @@ tests/lab/fault-injection/
 
 ### 6.3 覆盖度量
 
-`coverage.py` 的 `phase×protocol_path` 矩阵区分"有故障用例"与"仅 happy-path":前者从 manifest
-统计,后者标注"由 run-e2e.sh / single-process-matrix 承担,未注入故障",避免把 happy-path
-误读为故障覆盖。
+coverage.py 从同一清单统计设计覆盖。正常用例单列在 normal_cases，故障协议矩阵不计入正常用例。已有 run-e2e.sh 与 single-process-matrix 的其他正常场景不计入这 165 个编号。运行通过情况另查 verdict.json。
 
-## 7. 用例清单(完整字段)
+## 7. 原有九个用例（SMB 与 LiSA 扩展见 §8）
 
 ### FI_PWR-FSCAN_NFS3-0001|存储服务器真实断电,全量扫描恢复(manifest: scan-fault)
 
@@ -341,16 +340,29 @@ tests/lab/fault-injection/
 - 测试目的:验证 manifest 体系、D1 构建器幂等性与 SHA 清单、引擎 steps/checks/verdict 链路。
 - 手段/期望:D1 构建 → `verify` 通过 → `count` 输出 `entries=1000 dirs=30 files=970`;verdict 全绿。
 
-## 8. Nightly 与覆盖缺口（2026-12-28）
+## 8. Nightly 用例与覆盖缺口（2026-12-28）
 
-现有覆盖不足。本分支的 [Nightly 工作流](../../.github/workflows/nightly.yml) 已登记下述用例，实际运行依赖隔离环境，入口见 [nightly.py](../../tests/lab/fault-injection/nightly.py)，驱动协议及验收见 [README](../../tests/lab/fault-injection/README.md)。历史 evidence 路径保留原 ID。
+[SMB 与 LiSA 清单](../../tests/lab/fault-injection/manifest/smb-lisa.json) 包含 156 个独立编号，均有 title、gate、keywords、preconditions、dataset、budget、steps、checks、cleanup。顶层 dataset 指基础树，keywords.dataset 列出所有叠加夹具。正常用例使用 FT_STD，故障用例使用 FI。扫描与迁移均使用产品内置 smb-rs，协议配置标记为 cifs_fas2750，实际驱动必须核对客户端身份。
+
+| 编号示例 | 场景 | 数据集 |
+| --- | --- | --- |
+| FT_STD-FSCAN_CIFS-0001 | 全量扫描正常完成 | D1+D6 |
+| FI_NET-ISCAN_CIFS-0001 | 增量扫描中断业务网 | D1+D2+D6 |
+| FI_NET-CSCAN_CIFS-0002 | 断点续扫中断管理网 | D1+D6 |
+| FI_PWR-FSYNC_CIFS_LOC-0002 | 节点 0 作为执行节点中途断电 | D1+D6 |
+| FI_PWR-ISYNC_CIFS_LOC-0010 | 增量迁移整集群断电重启 | D1+D2+D6 |
+| FI_RPC-CSYNC_LOC_CIFS-0005 | 断点续迁目标发布改名被拒 | D3+D6 |
+
+单节点组序号为节点索引 × 3 加角色偏移，启动前、执行节点和非执行节点分别为 1、2、3。同组整集群用 0010，只有整集群的协议组从 0001 开始。driver 类型步骤和检查由隔离驱动执行，验收器核对返回的运行证据。完整用例查看与单例执行命令见 [运行说明](../../tests/lab/fault-injection/README.md)。
+
+本分支的 [Nightly 工作流](../../.github/workflows/nightly.yml) 已登记下述用例，实际运行依赖隔离环境，入口见 [nightly.py](../../tests/lab/fault-injection/nightly.py)，驱动协议及验收见 [README](../../tests/lab/fault-injection/README.md)。历史 evidence 路径保留原 ID。
 
 | 每个功能 | 正常 | 业务网 | 管理网 | 单节点硬断电 | 全集群硬断电后重跑 | SMB 专项 |
 |---|---|---|---|---|---|---|
 | 全量、增量、续扫（各） | 1 | 1 | 1 | 3 节点 × 3 角色 | 1 | 3 |
 | 全量、增量、续迁（各） | 3 | 3 | 3 | 3 节点 × 3 角色 | 3 | 15 |
 
-156 个组合均要求独立核对 callback 错误路径和原因、累计计数、CH 终报和明细。执行节点或整集群断电时，外部观察者保存中断轮作业 ID、执行 ID、进度、退出及快照时间。恢复轮沿用作业 ID，执行 ID 必须更新，启动时间晚于快照，独立核对恢复轮终报。启动前下电和未中断的存活节点不要求虚构中断记录。双进程不接 CH。原 9 个 manifest 各自按 checks 验收，不推断全部具备三项校验。
+156 个组合均要求独立核对 callback 错误路径和原因、累计计数、CH 终报和明细。执行节点或整集群断电时，外部观察者保存中断轮作业 ID、执行 ID、进度、退出及快照时间。恢复轮沿用作业 ID，执行 ID 必须更新，启动时间晚于快照，独立核对恢复轮终报。启动前下电和未中断的存活节点不要求虚构中断记录。双进程不接 CH。原 9 个用例各自按 checks 验收，不推断全部具备三项校验。
 
 双进程用例由本机 HTTP 服务独立采集两个 Sender 的 POST，按 job_id 区分轮次。分区轮要求终报、一次任务错误及对应的 QUIC 诊断。强杀轮以外部 PID 证据为准，进程被杀前不应已有终报。两种恢复轮均须收到带身份的完整终报，任务错误与条目错误均为零。全程不连接数据库。
 
