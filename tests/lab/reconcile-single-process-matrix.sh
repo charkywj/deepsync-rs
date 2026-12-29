@@ -72,6 +72,17 @@ cleanup_runtime="$(mktemp -d "${RUNNER_TEMP:-/tmp}/deepsync-matrix-cleanup.XXXXX
 raw_log="$cleanup_runtime/operation.log"
 
 status=0
+if [[ -f "$state_root/nfs40.mount" ]]; then
+  if [[ "$(<"$state_root/nfs40.mount")" == "$nfs40_mount" ]] &&
+     run_bounded 120s "$binary" --delete-nfs40-run "$nfs40_mount" "$run_id" "$nfs40_uid"; then
+    unlink "$state_root/nfs40.mount"
+    echo "NFSv4.0 matrix run removed and absence verified"
+  else
+    echo "NFSv4.0 target changed or cleanup failed for $run_id" >&2
+    status=1
+  fi
+fi
+check_cancelled
 if [[ -f "$TS_SINGLE_CIFS_RECEIPT" ]]; then
   cifs_failed=()
   cifs_confirmed=false

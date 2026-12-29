@@ -12,11 +12,13 @@ use std::path::PathBuf;
 use app::error::StorageError;
 use app::migration::local_transfer::{LocalTransferConfig, LocalTransferSink, run_local_transfer};
 use async_trait::async_trait;
-use data_mover::model::{FailureClass, ModelValueError, ObservedEntry, StoragePath};
-use data_mover::storage::HdfsConfig;
+use data_mover::model::{EntryKind, EntryOperationFailure, FailureClass, ModelValueError, ObservedEntry, StoragePath};
 use data_mover::storage::{
     BackendConfig, BackendConnectError, HdfsBackendConfig, LocalBackendConfig, NfsBackendConfig, S3BackendConfig,
     StorageRoleFailure, connect_backend,
+};
+use data_mover::storage::{
+    DeleteTreeItem, DeleteTreeOutcome, DeleteTreeRequest, DeleteTreeTerminalFailure, HdfsConfig, delete_tree,
 };
 use data_mover::transfer::{TransferFailure, TransferOutcome, TransferPolicy, TransferSide, TransferValueError};
 use data_mover::traversal::{TraversalCompletion, TraversalItem, TraversalOutcome, TraversalSession};
@@ -46,6 +48,10 @@ enum MatrixError {
         "usage: single_process_matrix SOURCE_PROFILE SOURCE_ROLE SOURCE_ROOT DESTINATION_PROFILE DESTINATION_ROLE DESTINATION_ROOT JOB_ID, --delete-hdfs-run or --delete-verified-hdfs-run with HDFS_BASE RUN_ID, or a CIFS run command with RUN_ID ROLE"
     )]
     Usage,
+    #[error("NFSv4.0 matrix cleanup incomplete")]
+    NfsCleanup,
+    #[error(transparent)]
+    DeleteTree(#[from] DeleteTreeTerminalFailure),
     #[error("matrix transfer did not complete exactly one file without failures")]
     TransferFailed,
     #[error("matrix transfer cancelled")]
@@ -324,6 +330,38 @@ fn hdfs_cleanup_target(
 mod cleanup_scope_tests {
     use super::{MatrixError, hdfs_cleanup_target, hdfs_client};
 
+    use data_mover::model::{EntryOperationFailure, FailureClass, Operation, StoragePath, Transience};
+    use data_mover::storage::{DeleteTreeCompletion, DeleteTreeOutcome, StorageRoleFailure};
+
+    #[test]
+    fn nfs_cleanup_preserves_the_failed_entry() {
+        let denied = EntryOperationFailure::new(
+            StoragePath::new("child").unwrap(),
+            Operation::Namespace,
+            FailureClass::PermissionDenied,
+            Transience::Permanent,
+            "injected NFS child denial",
+        )
+        .unwrap();
+        let outcome = DeleteTreeOutcome::Completed(DeleteTreeCompletion {
+            deleted_entries: 1,
+            deleted_directories: 0,
+            entry_failures: 1,
+        });
+        assert!(matches!(
+            super::check_nfs_cleanup(outcome, Some(denied.clone())),
+            Err(MatrixError::Role(StorageRoleFailure::Entry(error))) if error == denied
+        ));
+        assert!(matches!(
+            super::check_nfs_cleanup(outcome, None),
+            Err(MatrixError::NfsCleanup)
+        ));
+        assert!(matches!(
+            super::check_nfs_cleanup(DeleteTreeOutcome::Cancelled, None),
+            Err(MatrixError::Cancelled)
+        ));
+    }
+
     #[test]
     fn verified_cleanup_refuses_an_unsupported_guard_before_connecting() {
         assert!(matches!(
@@ -357,9 +395,95 @@ mod cleanup_scope_tests {
     }
 }
 
+fn nfs40_run_path(run: &str, uid: u32) -> Option<StoragePath> {
+    let suffix = run.strip_prefix("nightly-").or_else(|| run.strip_prefix("release-"))?;
+    if !(1..=80).contains(&suffix.len())
+        || suffix.contains("..")
+        || !suffix.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+    {
+        return None;
+    }
+    StoragePath::new(format!("ci-{uid}/{run}")).ok()
+}
+
+fn check_nfs_cleanup(outcome: DeleteTreeOutcome, failure: Option<EntryOperationFailure>) -> Result<(), MatrixError> {
+    match outcome {
+        DeleteTreeOutcome::Cancelled => Err(MatrixError::Cancelled),
+        DeleteTreeOutcome::Completed(done) => match failure {
+            Some(error) => Err(StorageRoleFailure::Entry(error).into()),
+            None if done.entry_failures == 0 => Ok(()),
+            None => Err(MatrixError::NfsCleanup),
+        },
+    }
+}
+
+async fn cleanup_nfs40(mount: &str, run: &str, uid: u32) -> Result<(), MatrixError> {
+    let root = nfs40_run_path(run, uid).ok_or(MatrixError::Usage)?;
+    let storage = connect_backend(BackendConfig::Nfs(NfsBackendConfig {
+        url: mount.to_owned(),
+        block_size: None,
+        ensure_dir: false,
+        transfer_concurrency: None,
+    }))
+    .await?;
+    let namespace = storage.namespace()?;
+    match namespace.stat(&root, false).await {
+        Err(StorageRoleFailure::Entry(e)) if e.class() == FailureClass::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+        Ok(entry) if entry.kind == EntryKind::Directory => {}
+        Ok(_) => return Err(MatrixError::NfsCleanup),
+    }
+    let limit = NonZeroUsize::new(4).ok_or(MatrixError::Usage)?;
+    let mut session = delete_tree(
+        &storage,
+        DeleteTreeRequest {
+            root: root.clone(),
+            delete_root: true,
+            max_inflight_operations: limit,
+            max_buffered_items: limit,
+            cancel: CancellationToken::new(),
+        },
+    )?;
+    let mut first_failure = None;
+    while let Some(item) = session.next_item().await {
+        if let DeleteTreeItem::EntryFailure(error) = item {
+            first_failure.get_or_insert(error);
+        }
+    }
+    check_nfs_cleanup(session.finish().await?, first_failure)?;
+    match namespace.stat(&root, false).await {
+        Err(StorageRoleFailure::Entry(e)) if e.class() == FailureClass::NotFound => Ok(()),
+        Err(error) => Err(error.into()),
+        Ok(_) => Err(MatrixError::NfsCleanup),
+    }
+}
+
+#[test]
+fn cleanup_only_accepts_one_confined_nfs40_run() {
+    for invalid in [
+        "",
+        "nightly-",
+        "other-1",
+        "release-../peer",
+        "nightly-a/b",
+        "nightly-a..b",
+    ] {
+        assert!(nfs40_run_path(invalid, 1000).is_none());
+    }
+    assert_eq!(
+        nfs40_run_path("nightly-123-1", 1000).as_ref().map(StoragePath::as_str),
+        Some("ci-1000/nightly-123-1")
+    );
+}
+
 #[tokio::main]
 async fn main() -> Result<(), MatrixError> {
     let args = env::args().skip(1).collect::<Vec<_>>();
+    if let [command, mount, run, uid] = args.as_slice()
+        && command == "--delete-nfs40-run"
+    {
+        return cleanup_nfs40(mount, run, uid.parse().map_err(|_| MatrixError::Usage)?).await;
+    }
     if let [command, run_id, role] = args.as_slice()
         && let Some(action) = cifs::Action::parse(command)
     {

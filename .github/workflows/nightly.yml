@@ -24,6 +24,7 @@ jobs:
     runs-on: [self-hosted, linux, x64, terrasync-lab, terrasync-rs]
     timeout-minutes: 240
     env:
+      MATRIX_CIFS_SHARE: ${{ github.repository == 'charkywj/deepsync-rs' && 'ds_fork_ci' || 'deepsync_nightly' }}
       RUN_ID: nightly-${{ github.run_id }}-${{ github.run_attempt }}
       RUSTUP_TOOLCHAIN: 1.95.0
       DEEPSYNC_NFS3_SOURCE: 10.10.1.12:/srv/nfs/v3
@@ -93,6 +94,7 @@ jobs:
           LAB_HDFS_EXPECTED_NAMENODE_PRINCIPALS: ${{ secrets.LAB_HDFS_EXPECTED_NAMENODE_PRINCIPALS }}
           LAB_HDFS_NAMESPACE_ANCHOR: ${{ secrets.LAB_HDFS_NAMESPACE_ANCHOR }}
           LAB_HDFS_BLOCK_POOL_ID: ${{ secrets.LAB_HDFS_BLOCK_POOL_ID }}
+          LAB_CIFS_NIGHTLY_SHARE: ${{ env.MATRIX_CIFS_SHARE }}
           LAB_CIFS_NIGHTLY_USERNAME: ${{ secrets.LAB_CIFS_NIGHTLY_USERNAME }}
           LAB_CIFS_NIGHTLY_PASSWORD: ${{ secrets.LAB_CIFS_NIGHTLY_PASSWORD }}
           LAB_DXN_S3_ENDPOINT: ${{ vars.LAB_DXN_NIGHTLY_ENDPOINT }}
@@ -118,6 +120,7 @@ jobs:
           FINALIZER_OUTCOME: ${{ steps.single_matrix.outputs.finalizer_outcome }}
           LAB_HDFS_NAMESPACE_ANCHOR: ${{ secrets.LAB_HDFS_NAMESPACE_ANCHOR }}
           LAB_HDFS_BLOCK_POOL_ID: ${{ secrets.LAB_HDFS_BLOCK_POOL_ID }}
+          LAB_CIFS_NIGHTLY_SHARE: ${{ env.MATRIX_CIFS_SHARE }}
           LAB_CIFS_NIGHTLY_USERNAME: ${{ secrets.LAB_CIFS_NIGHTLY_USERNAME }}
           LAB_CIFS_NIGHTLY_PASSWORD: ${{ secrets.LAB_CIFS_NIGHTLY_PASSWORD }}
           LAB_DXN_S3_ENDPOINT: ${{ vars.LAB_DXN_NIGHTLY_ENDPOINT }}

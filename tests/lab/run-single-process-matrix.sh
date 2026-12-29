@@ -146,7 +146,8 @@ profile_root_url() {
   case "$profile" in
     local) printf '%s' "$lab_root" ;;
     nfs3) printf 'nfs://%s%s:/%s?version=3&noresvport=true' "$host" "$LAB_NFS3_EXPORT" "$matrix_prefix" ;;
-    nfs40) printf 'nfs://%s%s:/%s?version=4.0&noresvport=true&uid=0&gid=0' "$LAB_NFS40_DATA" "$LAB_NFS40_EXPORT" "$matrix_prefix" ;;
+    nfs40) printf 'nfs://%s%s:/ci-%s/%s/single-process-matrix?version=4.0&noresvport=true&uid=%s&gid=%s' \
+      "$LAB_NFS40_DATA" "$LAB_NFS40_EXPORT" "$nfs40_uid" "$run_id" "$nfs40_uid" "$nfs40_gid" ;;
     nfs41) printf 'nfs://%s%s:/%s?version=4.1&noresvport=true' "$host" "$LAB_NFS41_EXPORT" "$matrix_prefix" ;;
     s3_standard|s3_dxn) printf '%s' "$matrix_prefix" ;;
     hdfs) printf '%s' "$hdfs_root" ;;
@@ -198,6 +199,9 @@ PY
   expected="$(sha256sum "$fixture" | cut -d' ' -f1)"
   source_root="$(storage_url source "$source" "$cell")"
   destination_root="$(storage_url destination "$destination" "$cell")"
+  if [[ "$source" == nfs40 || "$destination" == nfs40 ]] && [[ ! -e "$state_root/nfs40.mount" ]]; then
+    printf '%s\n' "$nfs40_mount" >"$state_root/nfs40.mount"
+  fi
   if [[ "$hdfs_touched" == false && ( "$source" == hdfs || "$destination" == hdfs ) ]]; then
     evidence mark touched hdfs
     hdfs_touched=true

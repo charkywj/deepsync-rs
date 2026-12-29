@@ -19,6 +19,9 @@ matrix_paths() {
     unset LAB_HDFS_NAMESPACE_ANCHOR LAB_HDFS_BLOCK_POOL_ID
   fi
   hdfs_scope="${run_id%%-*}-$(printf %s "$run_id" | sha256sum | cut -d' ' -f1)-matrix"
+  nfs40_uid="$(id -u)"
+  nfs40_gid="$(id -g)"
+  nfs40_mount="nfs://$LAB_NFS40_DATA$LAB_NFS40_EXPORT?version=4.0&noresvport=true&uid=$nfs40_uid&gid=$nfs40_gid"
   matrix_prefix="ci/$run_id/single-process-matrix"
 }
 

@@ -250,7 +250,10 @@ def fingerprint(profile, env):
     if profile == "nfs40":
         return f"dxn-nfs40/{env['LAB_NFS40_DATA']}{env['LAB_NFS40_EXPORT']}"
     if profile == "cifs_fas2750":
-        return f"fas2750/{'+'.join(CIFS_SERVERS)}/{CIFS_SHARE}"
+        share = env.get("LAB_CIFS_NIGHTLY_SHARE", CIFS_SHARE)
+        if share not in (CIFS_SHARE, "ds_fork_ci"):
+            raise ValueError("unknown CIFS matrix share")
+        return f"fas2750/{'+'.join(CIFS_SERVERS)}/{share}"
     if profile == "s3_dxn":
         return f"shared-real-dxn/{env['LAB_DXN_S3_ENDPOINT']}/{env['LAB_DXN_S3_BUCKET']}"
     if profile == "hdfs":

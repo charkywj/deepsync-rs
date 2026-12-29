@@ -385,6 +385,11 @@ class SingleProcessMatrixTest(unittest.TestCase):
         self.assertIn("TS-SINGLE 64-cell matrix", release)
         self.assertIn('TS_SINGLE_DEFER_CIFS: "false"', release)
         self.assertIn("TS-SINGLE 64-cell matrix", workflow)
+        self.assertEqual(workflow.count("MATRIX_CIFS_SHARE: ${{ github.repository == 'charkywj/deepsync-rs' && 'ds_fork_ci' || 'deepsync_nightly' }}"), 1)
+        share_binding = "LAB_CIFS_NIGHTLY_SHARE: ${{ env.MATRIX_CIFS_SHARE }}"
+        self.assertNotIn("LAB_CIFS_NIGHTLY_SHARE:", workflow[:workflow.index("id: single_matrix")])
+        self.assertIn(share_binding, workflow[workflow.index("id: single_matrix"):workflow.index("id: reconcile_matrix")])
+        self.assertIn(share_binding, workflow[workflow.index("id: reconcile_matrix"):])
         self.assertIn('TS_SINGLE_DEFER_CIFS: "false"', workflow)
         self.assertNotIn("/var/lib/data-mover-lab/", release)
         for workflow_text in (workflow, release):
@@ -633,19 +638,51 @@ class SingleProcessMatrixTest(unittest.TestCase):
         for key, value in zip(("Source", "Destination"), evidence.CIFS_SERVERS, strict=True):
             self.assertIn(f'Self::{key} => "{value}"', driver)
         self.assertIn(f'const SHARE: &str = "{evidence.CIFS_SHARE}"', driver)
+        self.assertIn("share: String", driver)
+        self.assertIn("owned.share != share", driver)
         self.assertEqual(evidence.fingerprint("cifs_fas2750", env), "fas2750/10.128.61.102+10.128.61.103/deepsync_nightly")
+        env["LAB_CIFS_NIGHTLY_SHARE"] = "ds_fork_ci"
+        self.assertEqual(evidence.fingerprint("cifs_fas2750", env), "fas2750/10.128.61.102+10.128.61.103/ds_fork_ci")
+        env["LAB_CIFS_NIGHTLY_SHARE"] = "unrelated"
+        with self.assertRaises(ValueError):
+            evidence.fingerprint("cifs_fas2750", env)
         self.assertEqual(evidence.fingerprint("nfs40", env), "dxn-nfs40/dxn/isolated")
         self.assertEqual(evidence.fingerprint("s3_dxn", env), "shared-real-dxn/http://dxn:8184/private-bucket")
         self.assertEqual(evidence.fingerprint("hdfs", env), "test-route")
         for name in ("nfs3", "nfs41", "s3_standard"):
             self.assertIn("src-to-dst", evidence.fingerprint(name, env))
 
-    def test_dxn_defaults_target_the_private_matrix_resources(self):
+    def test_run_id_is_cleanable_before_matrix_setup(self):
+        for run, expected in (("nightly-a..b", 2), ("release-../peer", 2),
+                              ("nightly-123-1", 0), ("release-a.b", 0)):
+            with self.subTest(run=run):
+                result = subprocess.run(
+                    ["bash", "-ec", 'source tests/lab/single-process-matrix-common.sh; matrix_paths "$1"', "_", run],
+                    cwd=ROOT, capture_output=True, text=True, check=False,
+                )
+                self.assertEqual(result.returncode, expected, result.stderr)
+
+    def test_nfs40_uses_fixture_owner_and_run_scoped_path(self):
+        runner = (ROOT / "tests/lab/run-single-process-matrix.sh").read_text()
+        common = (ROOT / "tests/lab/single-process-matrix-common.sh").read_text()
+        functions = common[common.index("nfs40_uid="):common.index("matrix_prefix=")]
+        functions += runner[runner.index("profile_root_url()"):runner.index("cell_transfer()")]
+        script = """
+            set -eu
+            id() { case "$1" in -u) echo 1001 ;; -g) echo 2002 ;; esac; }
+            LAB_SOURCE_DATA=src LAB_DEST_DATA=dst LAB_NFS40_DATA=dxn LAB_NFS40_EXPORT=/lab
+            run_id=nightly-123-1
+        """ + functions + "storage_url destination nfs40 local__nfs40"
+        result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout, "nfs://dxn/lab:/ci-1001/nightly-123-1/single-process-matrix/"
+                         "local__nfs40/destination?version=4.0&noresvport=true&uid=1001&gid=2002")
+
+    def test_dxn_defaults_target_the_matrix_resources(self):
         result = subprocess.run(
-            ["bash", "-ec", 'source tests/lab/common.sh; echo "$LAB_NFS40_EXPORT $LAB_DXN_S3_BUCKET"'],
+            ["bash", "-ec", 'source tests/lab/common.sh; echo "$LAB_NFS40_DATA:$LAB_NFS40_EXPORT $LAB_DXN_S3_BUCKET"'],
             cwd=ROOT, env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True, check=True,
         )
-        self.assertEqual(result.stdout.strip(), "/deepsync_nightly deepsync-rs-nightly-dxn")
+        self.assertEqual(result.stdout.strip(), "10.128.135.141:/labenv-nfs deepsync-rs-nightly-dxn")
 
     def test_nightly_hdfs_identity_reaches_only_the_producer(self):
         workflow = (ROOT / ".github/workflows/nightly.yml").read_text()
@@ -765,6 +802,17 @@ def diagnostic(phase, role, cause_class, write_outcome="not_indicated", cause=No
 def save(state):
     receipt.write_text(json.dumps(state))
 
+if args[0] == "--delete-nfs40-run":
+    assert args[2] == run_id and args[3] == str(os.getuid())
+    if mode == "nfs_cleanup_worker":
+        if os.fork() == 0:
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            (root / "ready").write_text(str(os.getpid()))
+            while True:
+                signal.pause()
+        signal.pause()
+    record(args)
+    sys.exit(0)
 if args[0] == "--delete-hdfs-run":
     record(args)
     if mode == "hdfs_cleanup_failure":
@@ -1005,6 +1053,7 @@ class MatrixRunnerTest(unittest.TestCase):
             "matrix-copy-cifs_fas2750__cifs_fas2750",
         ], events)
         self.assertEqual([event[2] for event in events if event[0] == "--delete-cifs-run"], ["source", "destination"])
+        self.assertEqual(sum(event[0] == "--delete-nfs40-run" for event in events), 1)
         hdfs_delete = [event for event in events if event[0] == "--delete-hdfs-run"]
         self.assertEqual(len(hdfs_delete), 1)
         self.assertLess(events.index(hdfs_delete[0]), next(i for i, event in enumerate(events) if event[0] == "--delete-cifs-run"))
@@ -1286,6 +1335,23 @@ class MatrixRunnerTest(unittest.TestCase):
         transfer = next(op for op in report["operations"] if op["operation"] == "local__cifs_fas2750.copy")
         self.assertEqual((transfer["status"], transfer["cause"], transfer["write_outcome"]), ("failed", "Cancelled", "unknown"))
         self.assertLess(events.index(["transfer-stopped"]), next(i for i, event in enumerate(events) if event[0] == "--delete-cifs-run"))
+
+    def test_nfs_cancel_reaps_worker_and_preserves_receipt(self):
+        with self.start("inaccessible") as producer:
+            self.finish(producer)
+        receipt = self.state / "nfs40.mount"
+        subprocess.run(
+            ["bash", "-ec", 'source tests/lab/single-process-matrix-common.sh; matrix_paths "$1"; '
+             'printf "%s" "$nfs40_mount" >"$state_root/nfs40.mount"', "_", self.run_id],
+            cwd=ROOT, env=self.env, check=True,
+        )
+        with self.start("nfs_cleanup_worker", reconcile=True, producer_outcome="failure") as process:
+            self.stop_when_ready(process, signal.SIGTERM)
+        self.assertEqual(process.returncode, 143)
+        self.assertFalse(pathlib.Path(f"/proc/{int((self.root / 'ready').read_text())}").exists())
+        self.assertTrue(receipt.exists())
+        self.assertTrue((self.state / "driver").exists())
+        subprocess.run(["flock", "--nonblock", str(self.state / "run.lock"), "true"], check=True)
 
     def test_lifecycle_keeps_locks_until_cancelled_cleanup_workers_exit(self):
         with self.start("cleanup_worker", lifecycle=True) as process:
