@@ -47,6 +47,10 @@ pub(crate) fn copied_metadata_plan(
     let target = staged.copied_metadata_target();
     let ownership = entry.metadata().ownership_mode().value();
     let mode = entry.mode().map(|mode| mode & 0o7777);
+    // 无法组成数字属主对时只复制实际观察到的权限位。失败或缺失 mode 不能走这条路径。
+    let mode_only = matches!(entry.metadata().ownership_mode(), MetadataObservation::Unsupported)
+        && mode.is_some()
+        && entry.uid().zip(entry.gid()).is_none();
     let owner_permitted = ownership.is_none_or(|owner| staged.may_set_owner(owner.uid, owner.gid));
     let ownership_target = match target.map(|target| target.ownership) {
         Some(CopiedOwnershipTarget::Numeric) if owner_permitted => OwnershipTarget::Numeric,
@@ -89,13 +93,16 @@ pub(crate) fn copied_metadata_plan(
             },
         )
         .with_ownership_mode(
-            if !matches!(
-                entry.metadata().ownership_mode(),
-                MetadataObservation::NotRequested | MetadataObservation::NotApplicable
-            ) && matches!(
-                target.map(|target| target.ownership),
-                Some(CopiedOwnershipTarget::Numeric)
-            ) {
+            if !mode_only
+                && !matches!(
+                    entry.metadata().ownership_mode(),
+                    MetadataObservation::NotRequested | MetadataObservation::NotApplicable
+                )
+                && matches!(
+                    target.map(|target| target.ownership),
+                    Some(CopiedOwnershipTarget::Numeric)
+                )
+            {
                 MetadataPolicy::RequireExact
             } else if ownership.is_none() && mode.is_none() {
                 MetadataPolicy::BestEffort
@@ -149,7 +156,7 @@ pub(crate) fn copied_metadata_plan(
             principal_mapper: None,
         },
         ownership.is_none().then_some(mode).flatten(),
-        false,
+        mode_only && entry.entry.backend_kind() == BackendKind::Nfs,
         true,
         entry.entry.kind(),
     )?)

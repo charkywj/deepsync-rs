@@ -1,13 +1,13 @@
 //! 将存储层的有类型错误映射为版本诊断上下文，不在这里重试或决定删源。
 
-use data_mover::metadata::RefusalCause;
-use data_mover::model::BackendKind;
+use data_mover::metadata::{MetadataVerificationError, RefusalCause};
+use data_mover::model::{BackendKind, MetadataFamily};
 use data_mover::transfer::{TransferPhase, TransferSide};
 
 use task_model::observation::ObservedView;
 
-use crate::error::StorageError;
 use crate::error::storage::Result;
+use crate::error::{AppError, StorageError};
 
 pub(crate) struct VersionFailureContext {
     pub phase: String,
@@ -16,6 +16,29 @@ pub(crate) struct VersionFailureContext {
 }
 
 impl VersionFailureContext {
+    /// 只解释本次原生回读确认的失败族，不为诊断再按路径查询可能已被替换的文件。
+    pub fn reason(&self, error: &AppError, entry: ObservedView<'_>) -> String {
+        let failure = match error.storage_error() {
+            Some(StorageError::PublishedDataMetadata { source, .. }) => Some(source.as_ref()),
+            other => other,
+        };
+        if self.backend == BackendKind::Nfs
+            && let Some(StorageError::MetadataVerification(MetadataVerificationError::Mismatch { families, .. })) =
+                failure
+            && families.contains(&MetadataFamily::OwnershipMode)
+            && let Some(owner) = entry.metadata().ownership_mode().value()
+        {
+            return format!(
+                "{error}；源端 {:?} 要求 UID={} GID={} mode={:04o}，目标端 NFS 回读不匹配。请检查权限位及 owner/owner_group 能否映射回原数字 ID",
+                entry.entry.backend_kind(),
+                owner.uid,
+                owner.gid,
+                owner.mode & 0o7777
+            );
+        }
+        error.to_string()
+    }
+
     pub fn for_error(error: &StorageError, source: BackendKind, destination: BackendKind) -> Self {
         let (phase, backend, metadata_only) = match error {
             StorageError::PublishedDataMetadata { source: error, .. } => {

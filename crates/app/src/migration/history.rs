@@ -240,8 +240,8 @@ impl HistoryCopyWorker {
                         )
                     },
                 );
-                let reason = error.to_string();
-                error!(%path,version=item.view().version_id(),phase=%context.phase,backend=?context.backend,%error,"版本复制最终失败");
+                let reason = context.reason(&error, item.view().payload());
+                error!(%path,version=item.view().version_id(),phase=%context.phase,backend=?context.backend,error=%reason,"版本复制最终失败");
                 let state = self.entry(&path, segment)?;
                 let first_in_entry = !state.failed;
                 state.failed = true;

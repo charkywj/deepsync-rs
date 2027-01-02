@@ -944,6 +944,12 @@ NFS v4.1到NFS v4.1同步（保留ACL和扩展属性）：
 deepsync sync --id nfs4_sync "nfs://source-server/export/data?version=4.1" "nfs://dest-server/export/data?version=4.1"
 ```
 
+**NFSv4 属主映射与回读**
+
+- 源端提供了真实权限位，但明确不支持把属主和属组还原为完整的数字 UID/GID 时，复制计划记录映射损失，只写入并核验可保留的权限位。普通文件去掉 setuid 和 setgid，目录保留用于继承的 setgid。不会把未解析的名称当成 65534。属性读取失败或缺少必要的权限位时仍报错。
+- 源端有数字 UID/GID 时，支持数字属主的 NFS 目标必须允许设置这些 ID 和权限位，且原生回读结果必须一致。先用迁移账号在空测试目录复制一个代表性文件，检查 NFSv4 GETATTR 的 `owner` 和 `owner_group`。例如，源文件为 `1000:1000` 时，两个属性均返回 `1000` 或 `1000@域名` 即可还原。若服务端把 `65534` 映射为 `pcuser@域名`，即使挂载后的 `stat` 显示 65534，也无法确认原值。URL 的 `uid` 和 `gid` 指定请求身份，不能改写源文件的属主。
+- 出现 `OwnershipMode` 回读不匹配时，按错误中列出的 UID、GID 和 mode 检查目标导出的身份映射、匿名用户策略及写权限。若出现 `PublishedDataMetadata`，目标数据已发布，保留源文件和已发布文件。修正映射后重跑原任务，核对终报无错误及代次已提交，再考虑清理源端。
+
 从本地同步到S3存储（带认证信息）：
 ```bash
 deepsync sync --id local_to_s3 --enable-integrity-check C:\documents s3://AKIAIOSFODNN7EXAMPLE:wJalrXUtnFEMI/K7MDENG@bucket.example.com:9000/archives

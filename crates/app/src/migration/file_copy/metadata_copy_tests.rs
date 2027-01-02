@@ -132,3 +132,154 @@ async fn data_and_source_metadata_failures_are_both_preserved_with_zero_complete
     assert_eq!(std::fs::read(target_root.path().join("file"))?, b"old target");
     Ok(())
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn checkpoint_preserves_mode_without_fabricating_numeric_ownership()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    use data_mover::model::{PermissionFacts, PrincipalIdentity};
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    use task_model::TransferMode;
+
+    let src = tempfile::tempdir()?;
+    let dst = tempfile::tempdir()?;
+    let source = create_storage(&src.path().to_string_lossy(), CreateStorageOptions::default()).await?;
+    let target = create_storage(&dst.path().to_string_lossy(), CreateStorageOptions::default()).await?;
+    for (name, group) in [("unmapped", None), ("partial", Some(PrincipalIdentity::Numeric(42)))] {
+        let file = src.path().join(name);
+        std::fs::write(&file, b"payload")?;
+        let entry = observe_path(source.storage(), Path::new(name)).await?;
+        let mut facts = entry.metadata().clone();
+        facts.set_ownership_mode(MetadataObservation::Unsupported);
+        let entry = Arc::new(
+            entry
+                .with_metadata(facts)
+                .with_permissions(Some(Box::new(PermissionFacts {
+                    owner: None,
+                    group: group.clone(),
+                    mode: Some(0o6640),
+                })))?,
+        );
+        let options = CopyOptions {
+            transfer_mode: TransferMode::Checkpoint,
+            enable_integrity_check: true,
+            ..Default::default()
+        };
+        transfer::copy_current(&source, &target, &entry, &options, None).await?;
+        let published = dst.path().join(name);
+        assert_eq!(std::fs::read(published.as_path())?, b"payload");
+        assert_eq!(std::fs::read(file)?, b"payload");
+        let actual = std::fs::metadata(published)?;
+        assert_eq!(actual.permissions().mode() & 0o7777, 0o640);
+        assert_eq!(actual.uid(), std::fs::metadata(dst.path())?.uid());
+        assert_eq!(entry.permissions().unwrap().group, group);
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn unsupported_ownership_requires_mode_and_cannot_discard_a_numeric_pair()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    use super::metadata::{MetadataUse, copied_metadata_plan};
+    use data_mover::metadata::{RefusalCause, SemanticLoss};
+    use data_mover::model::{BackendKind, EntryKind, PermissionFacts, PrincipalIdentity};
+    use task_model::observation::ObservedView;
+
+    let dst = tempfile::tempdir()?;
+    let target = create_storage(&dst.path().to_string_lossy(), CreateStorageOptions::default()).await?;
+    let entry = crate::observed_fixtures::observation(
+        BackendKind::Nfs,
+        "file".into(),
+        EntryKind::File,
+        3,
+        [0; 3],
+        None,
+        None,
+        None,
+        None,
+    );
+    let mut facts = entry.metadata().clone();
+    facts.set_ownership_mode(MetadataObservation::Unsupported);
+    let entry = entry.with_metadata(facts);
+    let plan = |entry: &data_mover::model::ObservedEntry| {
+        copied_metadata_plan(
+            target.storage(),
+            ObservedView {
+                entry,
+                version_index: None,
+            },
+            MetadataUse::Publication,
+        )
+    };
+    assert!(
+        matches!(plan(&entry), Err(StorageError::MetadataPlan(err)) if err.cause() == RefusalCause::SourceCannotObserve)
+    );
+    let entry = entry.with_permissions(Some(Box::new(PermissionFacts {
+        owner: None,
+        group: None,
+        mode: Some(0o640),
+    })))?;
+    let mapped = plan(&entry)?;
+    assert!(mapped.carries_mode());
+    assert!(
+        mapped
+            .loss_report()
+            .losses()
+            .contains(&(MetadataFamily::OwnershipMode, SemanticLoss::OwnerAndGroupUnmapped))
+    );
+    let entry = entry.with_permissions(Some(Box::new(PermissionFacts {
+        owner: Some(PrincipalIdentity::Numeric(42)),
+        group: Some(PrincipalIdentity::Numeric(43)),
+        mode: Some(0o640),
+    })))?;
+    assert!(
+        matches!(plan(&entry), Err(StorageError::MetadataPlan(err)) if matches!(err.cause(), RefusalCause::LossRejected(_)))
+    );
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn only_nfs_ownership_mismatch_reports_the_expected_numeric_identity()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    use data_mover::metadata::MetadataVerificationError;
+    use data_mover::model::BackendKind;
+    use task_model::observation::ObservedView;
+
+    let root = tempfile::tempdir()?;
+    std::fs::write(root.path().join("file"), b"data")?;
+    let source = create_storage(root.path().to_str().unwrap(), CreateStorageOptions::default()).await?;
+    let entry = observe_path(source.storage(), Path::new("file")).await?;
+    let view = ObservedView {
+        entry: &entry,
+        version_index: None,
+    };
+    let owner = view.metadata().ownership_mode().value().unwrap();
+    for (backend, family, hint) in [
+        (BackendKind::Nfs, MetadataFamily::OwnershipMode, true),
+        (BackendKind::Nfs, MetadataFamily::Timestamps, false),
+        (BackendKind::Local, MetadataFamily::OwnershipMode, false),
+    ] {
+        let error = StorageError::MetadataVerification(MetadataVerificationError::Mismatch {
+            path: entry.path().clone(),
+            families: vec![family],
+            observation_failures: vec![],
+        });
+        let context = VersionFailureContext::for_error(&error, entry.backend_kind(), backend);
+        let error = AppError::StorageError(error);
+        let reason = context.reason(&error, view);
+        if hint {
+            assert!(reason.contains(&format!(
+                "UID={} GID={} mode={:04o}",
+                owner.uid,
+                owner.gid,
+                owner.mode & 0o7777
+            )));
+            assert!(reason.contains("owner/owner_group"));
+        } else {
+            assert_eq!(reason, error.to_string());
+        }
+    }
+    Ok(())
+}

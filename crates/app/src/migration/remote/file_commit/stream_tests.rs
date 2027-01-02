@@ -567,7 +567,12 @@ async fn a_selected_history_version_drives_stream_size_metadata_and_tags() {
 #[tokio::test]
 async fn stream_keeps_true_mode_without_numeric_ownership() {
     use data_mover::model::{PermissionFacts, PrincipalIdentity};
-    for backend in [BackendKind::Hdfs, BackendKind::Nfs] {
+    for (backend, unsupported) in [
+        (BackendKind::Hdfs, false),
+        (BackendKind::Nfs, false),
+        (BackendKind::Hdfs, true),
+        (BackendKind::Nfs, true),
+    ] {
         let (root, destination, _) = destination(false).await;
         let entry = crate::observed_fixtures::observation(
             backend,
@@ -586,6 +591,14 @@ async fn stream_keeps_true_mode_without_numeric_ownership() {
             mode: Some(0o6640),
         })))
         .unwrap();
+        // 真实列举会在独立权限事实之外显式报告数字属主不可映射。
+        let entry = if unsupported {
+            let mut metadata = entry.metadata().clone();
+            metadata.set_ownership_mode(MetadataObservation::Unsupported);
+            entry.with_metadata(metadata)
+        } else {
+            entry
+        };
         // Use the wire round trip: the receiver only knows the advertised snapshot.
         let entry =
             ObservedEntry::decode_snapshot(entry.encode_snapshot().as_bytes(), entry.source_identity().backend())
