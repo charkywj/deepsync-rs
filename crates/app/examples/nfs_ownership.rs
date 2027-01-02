@@ -11,7 +11,7 @@ use data_mover::model::{BackendKind, FailureClass, MetadataObservation, Transien
 use data_mover::storage::StorageRoleFailure;
 use task_model::ObservedEntryExt;
 use thiserror::Error;
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout_at};
 
 #[derive(Debug, Error)]
 enum ProbeError {
@@ -26,8 +26,10 @@ enum ProbeError {
         class: FailureClass,
         transience: Transience,
     },
+    #[error("打开 NFS 端点超时")]
+    OpenTimeout,
     #[error("读取 NFS 权限超时")]
-    Timeout,
+    ReadTimeout,
 }
 
 // 只显示错误分类，避免底层错误携带端点或请求信息。
@@ -56,11 +58,14 @@ async fn inspect() -> Result<(), ProbeError> {
     if args.next().is_some() || backend_kind_from_location(&root) != BackendKind::Nfs {
         return Err(ProbeError::Usage);
     }
-    let storage = create_storage(&root, CreateStorageOptions::new(None, false))
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let storage = timeout_at(deadline, create_storage(&root, CreateStorageOptions::new(None, false)))
         .await
+        .map_err(|_| ProbeError::OpenTimeout)?
         .map_err(ProbeError::Open)?;
-    let entry = observe_path(storage.storage(), Path::new(&path))
+    let entry = timeout_at(deadline, observe_path(storage.storage(), Path::new(&path)))
         .await
+        .map_err(|_| ProbeError::ReadTimeout)?
         .map_err(ProbeError::Read)?;
     if let MetadataObservation::Failed { class, transience } = entry.metadata().ownership_mode() {
         return Err(ProbeError::Observation {
@@ -79,10 +84,7 @@ async fn inspect() -> Result<(), ProbeError> {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    match timeout(Duration::from_secs(30), inspect())
-        .await
-        .unwrap_or(Err(ProbeError::Timeout))
-    {
+    match inspect().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{error}");
