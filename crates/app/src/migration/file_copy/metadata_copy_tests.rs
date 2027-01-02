@@ -217,6 +217,24 @@ async fn unsupported_ownership_requires_mode_and_cannot_discard_a_numeric_pair()
             .losses()
             .contains(&(MetadataFamily::OwnershipMode, SemanticLoss::OwnerAndGroupUnmapped))
     );
+    for (backend, expected_loss) in [
+        (BackendKind::Nfs, SemanticLoss::OwnerAndGroupUnmapped),
+        (BackendKind::Hdfs, SemanticLoss::OwnerAndGroupDropped),
+    ] {
+        let source = file_without_numeric_owner(backend, Some(0o640), MetadataObservation::Unsupported);
+        let view = ObservedView {
+            entry: &source,
+            version_index: None,
+        };
+        let refusal = copied_metadata_plan(target.storage(), view, MetadataUse::SourceCleanup).unwrap_err();
+        let error = ownership_error(refusal, BackendKind::Nfs, view);
+        let message = error.to_string();
+        assert!(message.contains(&format!("源端 {backend:?} 无法还原完整数字 UID/GID")));
+        assert!(message.contains("目标端 NFS") && message.contains("禁止删源"));
+        assert!(!message.contains("写权限"));
+        assert!(matches!(error, StorageError::NfsOwnership { source, .. }
+            if matches!(source.as_ref(), StorageError::MetadataPlan(err) if err.cause() == RefusalCause::LossRejected(expected_loss))));
+    }
     let entry = entry.with_permissions(Some(Box::new(PermissionFacts {
         owner: Some(PrincipalIdentity::Numeric(42)),
         group: Some(PrincipalIdentity::Numeric(43)),

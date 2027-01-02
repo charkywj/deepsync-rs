@@ -14,8 +14,8 @@ use tracing::warn;
 use data_mover::{
     metadata::{
         AclTarget, ApplicationFailureKind, MetadataPlan, MetadataPlanRequest, MetadataPolicies, MetadataPolicy,
-        MetadataTarget, MetadataVerificationError, OwnershipTarget, RefusalSide, TimestampTarget,
-        TimestampTargetCapability, ValueTarget, compile_copied_metadata_plan,
+        MetadataTarget, MetadataVerificationError, OwnershipTarget, RefusalCause, RefusalSide, SemanticLoss,
+        TimestampTarget, TimestampTargetCapability, ValueTarget, compile_copied_metadata_plan,
     },
     storage::{CopiedOwnershipTarget, CopiedTimestampTarget, CopiedValueTarget},
 };
@@ -231,6 +231,24 @@ pub(crate) fn ownership_error(error: StorageError, target: BackendKind, entry: O
             ..
         }) if families.contains(&family) && !observation_failures.iter().any(|failure| failure.family == family) => {
             "回读不匹配"
+        }
+        StorageError::MetadataPlan(failure)
+            if failure.family() == family
+                && has_unmapped_mode(entry)
+                && matches!(
+                    failure.cause(),
+                    RefusalCause::LossRejected(
+                        SemanticLoss::OwnerAndGroupUnmapped | SemanticLoss::OwnerAndGroupDropped
+                    )
+                ) =>
+        {
+            return StorageError::NfsOwnership {
+                context: format!(
+                    "源端 {:?} 无法还原完整数字 UID/GID，目标端 NFS 无法确认属主与属组一致，禁止删源",
+                    entry.entry.backend_kind()
+                ),
+                source: Box::new(error),
+            };
         }
         StorageError::MetadataPlan(failure)
             if failure.family() == family && failure.cause().side() == RefusalSide::Destination =>
