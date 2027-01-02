@@ -362,6 +362,12 @@ impl LocalCopyExecutor {
                 Ok(())
             }
             Err(error) => {
+                error!(
+                    "Receiver {}: CopyEntry failed {:?}: {}",
+                    self.id,
+                    entry.get_relative_path(),
+                    error
+                );
                 let mut context = error.storage_error().map_or_else(
                     || VersionFailureContext {
                         phase: "copy_entry".into(),
@@ -385,20 +391,12 @@ impl LocalCopyExecutor {
                     context.metadata_only = true;
                 }
                 let data_failed = !context.metadata_only;
-                let item = ObservedItem::from(entry);
-                let reason = context.reason(&error, item.view().payload());
-                error!(
-                    "Receiver {}: CopyEntry failed {:?}: {}",
-                    self.id,
-                    item.view().entry.get_relative_path(),
-                    reason
-                );
                 self.broadcaster
                     .broadcast(StorageEntryMessage::CopyVersionFailed {
-                        entry: item,
+                        entry: entry.into(),
                         phase: context.phase,
                         backend: context.backend,
-                        reason,
+                        reason: error.to_string(),
                         first_in_entry: true,
                     })
                     .await?;

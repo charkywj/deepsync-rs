@@ -182,13 +182,14 @@ async fn checkpoint_preserves_mode_without_fabricating_numeric_ownership()
 async fn unsupported_ownership_requires_mode_and_cannot_discard_a_numeric_pair()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
     use super::metadata::{MetadataUse, copied_metadata_plan};
+    use crate::observed_fixtures::observation;
     use data_mover::metadata::{RefusalCause, SemanticLoss};
-    use data_mover::model::{BackendKind, EntryKind, PermissionFacts, PrincipalIdentity};
+    use data_mover::model::{BackendKind, EntryKind, ObservedEntry, PermissionFacts, PrincipalIdentity};
     use task_model::observation::ObservedView;
 
     let dst = tempfile::tempdir()?;
     let target = create_storage(&dst.path().to_string_lossy(), CreateStorageOptions::default()).await?;
-    let entry = crate::observed_fixtures::observation(
+    let entry = observation(
         BackendKind::Nfs,
         "file".into(),
         EntryKind::File,
@@ -202,7 +203,7 @@ async fn unsupported_ownership_requires_mode_and_cannot_discard_a_numeric_pair()
     let mut facts = entry.metadata().clone();
     facts.set_ownership_mode(MetadataObservation::Unsupported);
     let entry = entry.with_metadata(facts);
-    let plan = |entry: &data_mover::model::ObservedEntry| {
+    let plan = |entry: &ObservedEntry| {
         copied_metadata_plan(
             target.storage(),
             ObservedView {
@@ -243,6 +244,7 @@ async fn unsupported_ownership_requires_mode_and_cannot_discard_a_numeric_pair()
 #[tokio::test]
 async fn only_nfs_ownership_mismatch_reports_the_expected_numeric_identity()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
+    use super::metadata::ownership_error;
     use data_mover::metadata::MetadataVerificationError;
     use data_mover::model::BackendKind;
     use task_model::observation::ObservedView;
@@ -266,9 +268,12 @@ async fn only_nfs_ownership_mismatch_reports_the_expected_numeric_identity()
             families: vec![family],
             observation_failures: vec![],
         });
+        let original = error.to_string();
+        let error = ownership_error(error, backend, view);
         let context = VersionFailureContext::for_error(&error, entry.backend_kind(), backend);
-        let error = AppError::StorageError(error);
-        let reason = context.reason(&error, view);
+        assert_eq!(context.phase, "target_metadata_verify");
+        assert!(context.metadata_only);
+        let reason = error.to_string();
         if hint {
             assert!(reason.contains(&format!(
                 "UID={} GID={} mode={:04o}",
@@ -278,7 +283,7 @@ async fn only_nfs_ownership_mismatch_reports_the_expected_numeric_identity()
             )));
             assert!(reason.contains("owner/owner_group"));
         } else {
-            assert_eq!(reason, error.to_string());
+            assert_eq!(reason, original);
         }
     }
     Ok(())

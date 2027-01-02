@@ -419,6 +419,32 @@ async fn assert_metadata_failure_data(mode: TransferMode, integrity: bool, fault
     let expected_target: &[u8] = if data_ready { b"payload" } else { b"old" };
     assert_eq!(std::fs::read(target_root.path().join("file"))?, expected_target);
     assert_eq!(std::fs::read(source_root.path().join("file"))?, b"payload");
+    {
+        use super::metadata::ownership_error;
+        use data_mover::model::BackendKind;
+        use task_model::observation::ObservedView;
+        let view = ObservedView {
+            entry: &entry,
+            version_index: None,
+        };
+        let diagnostic = ownership_error(error, BackendKind::Nfs, view);
+        let context = VersionFailureContext::for_error(&diagnostic, source.roles.kind(), BackendKind::Nfs);
+        let text = diagnostic.to_string();
+        assert_eq!(diagnostic.published_data().is_some(), data_ready);
+        assert_eq!(context.metadata_only, data_ready);
+        assert!(text.contains(message));
+        if matches!(fault, MetadataFault::Refused) {
+            assert!(
+                text.contains("源端 Local") && text.contains("目标端 NFS 拒绝写入") && text.contains("UID="),
+                "{text}"
+            );
+            assert!(
+                matches!(diagnostic, StorageError::NfsOwnership{source, ..} if matches!(*source, StorageError::Transfer(_)))
+            );
+        } else {
+            assert!(matches!(diagnostic, StorageError::Transfer(_)));
+        }
+    }
     Ok(())
 }
 

@@ -6,8 +6,10 @@ use data_mover::model::*;
 use data_mover::storage::{
     CopiedAclTarget, InlineOwnership, MetadataMutation, SourceDescriptor, Storage, StorageRoleFailure,
 };
+use data_mover::transfer::DirectPatchError;
 use std::path::Path;
 use tokio_util::sync::CancellationToken;
+use tracing::warn;
 
 use data_mover::{
     metadata::{
@@ -131,7 +133,7 @@ pub(crate) fn copied_metadata_plan(
                 MetadataPolicy::RequireExact
             },
         );
-    Ok(compile_copied_metadata_plan(
+    let plan = compile_copied_metadata_plan(
         &MetadataPlanRequest {
             observations: entry.metadata(),
             target: MetadataTarget {
@@ -159,7 +161,74 @@ pub(crate) fn copied_metadata_plan(
         mode_only && entry.entry.backend_kind() == BackendKind::Nfs,
         true,
         entry.entry.kind(),
-    )?)
+    )
+    .map_err(|error| ownership_error(error.into(), destination.kind(), entry))?;
+    if mode_only
+        && !matches!(purpose, MetadataUse::SourceCleanup)
+        && let Some((_, loss)) = plan
+            .loss_report()
+            .losses()
+            .iter()
+            .find(|(family, _)| *family == MetadataFamily::OwnershipMode)
+    {
+        warn!(
+            path = %entry.entry.path(), source = ?entry.entry.backend_kind(), target = ?destination.kind(),
+            uid = ?entry.uid(), gid = ?entry.gid(), mode = ?mode, loss = ?loss,
+            "源端无法提供完整数字 UID/GID，复制计划不设置目标属主和属组"
+        );
+    }
+    Ok(plan)
+}
+
+/// 在仍持有源快照的元数据操作边界补充诊断，保留原始错误和数据发布证据。
+pub(crate) fn ownership_error(error: StorageError, target: BackendKind, entry: ObservedView<'_>) -> StorageError {
+    if target != BackendKind::Nfs {
+        return error;
+    }
+    let family = MetadataFamily::OwnershipMode;
+    let action = match &error {
+        StorageError::MetadataVerification(MetadataVerificationError::Mismatch {
+            families,
+            observation_failures,
+            ..
+        }) if families.contains(&family) && !observation_failures.iter().any(|failure| failure.family == family) => {
+            "回读不匹配"
+        }
+        StorageError::MetadataPlan(failure) if failure.family() == family => "无法制定属主和权限复制计划",
+        other => {
+            let failure = match other {
+                StorageError::MetadataApplication(failure)
+                | StorageError::DirectPatch(DirectPatchError::Metadata(failure)) => Some(failure),
+                StorageError::Transfer(failure) => failure.metadata_failure(),
+                _ => None,
+            };
+            if !failure.is_some_and(|failure| {
+                failure
+                    .failures()
+                    .iter()
+                    .any(|item| item.family() == family && item.kind() == ApplicationFailureKind::Refused)
+            }) {
+                return error;
+            }
+            "拒绝写入"
+        }
+    };
+    let source = entry.entry.backend_kind();
+    let context = match entry.metadata().ownership_mode().value() {
+        Some(owner) => format!(
+            "源端 {source:?} 要求 UID={} GID={} mode={:04o}，目标端 NFS {action}，请检查写权限、权限位及 owner/owner_group 能否映射回原数字 ID",
+            owner.uid,
+            owner.gid,
+            owner.mode & 0o7777
+        ),
+        None => {
+            format!("源端 {source:?} 未提供完整数字属主，目标端 NFS {action}，请检查 OwnershipMode 的权限位和身份映射")
+        }
+    };
+    StorageError::NfsOwnership {
+        context,
+        source: Box::new(error),
+    }
 }
 
 fn aligned_mtime(nanos: i128, precision: TimePrecision) -> Result<StorageTimestamp> {
@@ -371,11 +440,13 @@ pub(crate) async fn set_item_metadata(
                     source: Some(Box::new(source.into())),
                 })
             } else {
-                Err(source.into())
+                Err(ownership_error(source.into(), storage.kind(), view))
             };
         }
     } else {
-        plan.apply(metadata.as_ref(), &path, &version, cancel.clone()).await?;
+        plan.apply(metadata.as_ref(), &path, &version, cancel.clone())
+            .await
+            .map_err(|error| ownership_error(error.into(), storage.kind(), view))?;
     }
     match plan
         .verify_published(storage, &path, &version, None, current_anchor, cancel)
@@ -387,7 +458,7 @@ pub(crate) async fn set_item_metadata(
                 source: Some(Box::new(source.into())),
             })
         }
-        result => result.map_err(StorageError::from),
+        result => result.map_err(|error| ownership_error(error.into(), storage.kind(), view)),
     }
 }
 

@@ -20,9 +20,10 @@ use super::file_commit::stream::{StreamChunk, StreamHandle};
 use super::file_diff::{DeltaToken, ReconstructStep, Reconstructor};
 use crate::error::StorageError;
 use crate::error::storage::Result as StorageResult;
+use crate::migration::file_copy::metadata::ownership_error;
 use crate::storage_factory::StorageContext;
 use bytes::{Bytes, BytesMut};
-use data_mover::model::ObservedEntry;
+use data_mover::model::{BackendKind, ObservedEntry};
 use task_model::observation::ObservedItem;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -321,7 +322,14 @@ impl FileCommitter {
             FileCommitState::FullActive(active) | FileCommitState::DeltaActive(active) => active,
             _ => unreachable!("validated active state changed before commit"),
         };
-        let outcome = finalize_file(&self.session, active, source_hash, &self.progress).await;
+        let outcome = finalize_file(
+            &self.session,
+            active,
+            source_hash,
+            &self.progress,
+            self.dest.storage().kind(),
+        )
+        .await;
         self.state = match &outcome {
             CommitOutcome::Success => FileCommitState::Completed,
             _ => FileCommitState::Failed,
@@ -357,6 +365,7 @@ impl FileCommitter {
 /// 失败由会话清理其拥有的 stage，上报 outcome 后由 Receiver 决定是否 redo。
 async fn finalize_file(
     session: &SessionConfig, a: ActiveFile, source_hash: Option<String>, progress: &Arc<ReceiverProgress>,
+    target: BackendKind,
 ) -> CommitOutcome {
     let ActiveFile {
         entry,
@@ -399,6 +408,7 @@ async fn finalize_file(
 
     // 引擎完成读回校验与发布。
     if let Err(e) = commit_stream::commit_chunk_stream(handle).await {
+        let e = ownership_error(e, target, entry.view().payload());
         error!("[dc] commit {:?}: {}", entry.get_relative_path(), e);
         return CommitOutcome::HardError(AppError::from(e));
     }

@@ -12,7 +12,7 @@ use data_mover::transfer::{
 use task_model::TransferMode;
 use task_model::observation::{EntryStatistics, ObservedItem};
 
-use super::metadata::{MetadataUse, copied_metadata_plan};
+use super::metadata::{MetadataUse, copied_metadata_plan, ownership_error};
 use super::{CopyOptions, transfer_policy};
 use crate::error::storage::{Result, StorageError};
 use crate::storage_factory::StorageContext;
@@ -176,7 +176,7 @@ async fn execute_file(
                 source: Box::new(metadata),
             });
         }
-        (Err(data), Ok(_)) => return Err(data),
+        (Err(data), Ok(_)) => return Err(ownership_error(data, destination.storage().kind(), view)),
         (Err(data), Err(metadata)) => {
             return Err(StorageError::TransferAndMetadata {
                 data: Box::new(data),
@@ -196,7 +196,7 @@ async fn execute_file(
         .await
         .map_err(|error| StorageError::PublishedDataMetadata {
             data: Box::new(outcome.clone()),
-            source: Box::new(error.into()),
+            source: Box::new(ownership_error(error.into(), destination.storage().kind(), view)),
         })?;
     if target.kind != EntryKind::File || target.size != Some(view.get_size()) {
         return Err(StorageError::TargetPublicationChanged {
