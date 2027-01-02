@@ -36,13 +36,11 @@ fn has_unmapped_mode(entry: ObservedView<'_>) -> bool {
         && entry.uid().zip(entry.gid()).is_none()
 }
 
-/// 目标列表能否证明已满足源端属主及权限要求。
+/// 列表中属主及权限一致的候选项。NFS 未映射条目跳过前还需点查。
 #[cfg(any(feature = "remote", test))]
 pub(crate) fn listed_ownership_matches(src: &ObservedEntry, dest: &ObservedEntry) -> bool {
-    // NFS 列举可能已经屏蔽无法映射的 set-id 位。此时即便 mode 相同也不能
-    // 证明目标权限正确，数据一致时仍需走 MetadataOnly 应用原计划并回读。
     if src.kind() == EntryKind::File && matches!(src.metadata().ownership_mode(), MetadataObservation::Unsupported) {
-        if src.backend_kind() == BackendKind::Nfs {
+        if src.backend_kind() == BackendKind::Nfs && src.get_mode().is_none() {
             return false;
         }
         if let Some(mode) = src.get_mode()
@@ -55,6 +53,40 @@ pub(crate) fn listed_ownership_matches(src: &ObservedEntry, dest: &ObservedEntry
         }
     }
     src.metadata().ownership_mode() == dest.metadata().ownership_mode()
+}
+
+/// NFS 目录列举可能屏蔽未映射的 set-id 位，不能仅凭列表决定跳过或重写权限。
+#[cfg(any(feature = "remote", test))]
+pub(crate) fn needs_mode_confirmation(listed: &ObservedEntry) -> bool {
+    listed.kind() == EntryKind::File
+        && listed.backend_kind() == BackendKind::Nfs
+        && matches!(listed.metadata().ownership_mode(), MetadataObservation::Unsupported)
+}
+
+#[cfg(any(feature = "remote", test))]
+pub(crate) async fn confirm_listed_mode(storage: &Storage, listed: &ObservedEntry) -> Result<bool> {
+    let ns = storage.namespace()?;
+    let current = stat_fresh(ns.as_ref(), listed.path(), None).await?;
+    checked_mode_matches(listed, &current)
+}
+
+#[cfg(any(feature = "remote", test))]
+fn checked_mode_matches(listed: &ObservedEntry, current: &SourceDescriptor) -> Result<bool> {
+    if current.kind != listed.kind()
+        || current.source_identity.identity_key() != listed.source_identity().identity_key()
+        || current.size != listed.size()
+        || listed.modified().is_some_and(|mtime| !has_mtime(current, mtime))
+    {
+        return Err(StorageError::TargetPublicationChanged {
+            path: listed.path().clone(),
+            source: None,
+        });
+    }
+    Ok(current
+        .permissions
+        .as_ref()
+        .and_then(|facts| facts.mode)
+        .is_some_and(|mode| Some(mode) == listed.get_mode()))
 }
 
 /// 远端成功写入权限后，仍需确认 NFS 身份映射及独立权限位。
@@ -296,6 +328,37 @@ fn aligned_mtime(nanos: i128, precision: TimePrecision) -> Result<StorageTimesta
         .checked_sub(nanos.rem_euclid(precision.quantum_nanos()))
         .ok_or_else(|| operation("timestamp out of range at destination precision"))?;
     Ok(StorageTimestamp::new(value, precision)?)
+}
+
+#[test]
+fn nfs_skip_checks_unmasked_permissions_on_the_listed_file() -> Result<()> {
+    use crate::observed_fixtures::file_without_numeric_owner;
+
+    let listed = file_without_numeric_owner(BackendKind::Nfs, Some(0o640), MetadataObservation::Unsupported);
+    assert!(needs_mode_confirmation(&listed));
+    let mut current = SourceDescriptor::new(
+        listed.path().clone(),
+        listed.kind(),
+        listed.size(),
+        listed.source_identity().clone(),
+    );
+    current.inline_timestamps = listed.metadata().timestamps().value().copied();
+    current.inline_mode = Some(0o640);
+    assert!(!checked_mode_matches(&listed, &current)?);
+    for (mode, skip) in [(0o640, true), (0o6640, false), (0o600, false)] {
+        current.permissions = Some(Box::new(PermissionFacts {
+            owner: None,
+            group: None,
+            mode: Some(mode),
+        }));
+        assert_eq!(checked_mode_matches(&listed, &current)?, skip);
+    }
+    current.size = Some(4);
+    assert!(matches!(
+        checked_mode_matches(&listed, &current),
+        Err(StorageError::TargetPublicationChanged { .. })
+    ));
+    Ok(())
 }
 
 #[test]

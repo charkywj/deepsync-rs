@@ -1367,6 +1367,34 @@ async fn destination_index_distinguishes_a_missing_directory_from_a_failed_listi
 }
 
 #[tokio::test]
+async fn stalled_permission_read_stops_on_timeout_and_disconnect() -> Result<()> {
+    use std::future::pending;
+
+    let (sender, receiver) = create_in_process_pair();
+    let stalled = wait_for_mode_confirmation(&receiver, Duration::from_millis(10), pending()).await;
+    assert!(matches!(
+        stalled,
+        Err(AppError::RemoteSessionIdle {
+            phase: "permission read"
+        })
+    ));
+
+    let (result, closed) = tokio::join!(
+        timeout(
+            Duration::from_secs(1),
+            wait_for_mode_confirmation(&receiver, Duration::from_secs(30), pending()),
+        ),
+        sender.close(),
+    );
+    closed?;
+    assert!(matches!(
+        result,
+        Ok(Err(AppError::TransportError(TransportError::ChannelClosed)))
+    ));
+    Ok(())
+}
+
+#[tokio::test]
 async fn disconnected_sender_stops_target_enumeration() -> Result<()> {
     let root = tempfile::tempdir()?;
     let (session, _, _) = backpressured_session(root.path()).await?;

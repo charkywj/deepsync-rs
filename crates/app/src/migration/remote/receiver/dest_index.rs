@@ -225,7 +225,7 @@ mod tests {
             (BackendKind::Nfs, Some(0o600), TransferDecision::MetadataOnly),
             (BackendKind::Nfs, Some(0o6640), TransferDecision::MetadataOnly),
             (BackendKind::Nfs, None, TransferDecision::MetadataOnly),
-            (BackendKind::Nfs, Some(0o640), TransferDecision::MetadataOnly),
+            (BackendKind::Nfs, Some(0o640), TransferDecision::Skip),
             (BackendKind::Hdfs, Some(0o640), TransferDecision::Skip),
             (BackendKind::Hdfs, Some(0o600), TransferDecision::MetadataOnly),
             (BackendKind::Hdfs, Some(0o6640), TransferDecision::MetadataOnly),
