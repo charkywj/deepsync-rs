@@ -3,7 +3,7 @@ use super::{SourceCleanupCheck, can_stream_files, content, ready_files, verifica
 use crate::error::{Result, StorageError};
 use crate::migration::file_copy::{
     CopiedPublication,
-    metadata::{MetadataUse, copied_metadata_plan},
+    metadata::{MetadataUse, copied_metadata_plan, ownership_error},
     namespace::read_only,
     selection::unrepresentable_object,
 };
@@ -115,7 +115,7 @@ async fn confirm_destination(
                 check.cancel.clone(),
             )
             .await
-            .map_err(StorageError::from)?,
+            .map_err(|error| ownership_error(error.into(), destination.storage().kind(), view))?,
     };
     if target.kind != entry.kind() || (entry.kind() == EntryKind::File && target.size != entry.size()) {
         return Err(StorageError::TargetPublicationChanged {

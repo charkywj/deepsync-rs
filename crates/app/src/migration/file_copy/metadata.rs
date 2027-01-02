@@ -6,14 +6,16 @@ use data_mover::model::*;
 use data_mover::storage::{
     CopiedAclTarget, InlineOwnership, MetadataMutation, SourceDescriptor, Storage, StorageRoleFailure,
 };
+use data_mover::transfer::DirectPatchError;
 use std::path::Path;
 use tokio_util::sync::CancellationToken;
+use tracing::warn;
 
 use data_mover::{
     metadata::{
         AclTarget, ApplicationFailureKind, MetadataPlan, MetadataPlanRequest, MetadataPolicies, MetadataPolicy,
-        MetadataTarget, MetadataVerificationError, OwnershipTarget, TimestampTarget, TimestampTargetCapability,
-        ValueTarget, compile_copied_metadata_plan,
+        MetadataTarget, MetadataVerificationError, OwnershipTarget, RefusalCause, RefusalSide, SemanticLoss,
+        TimestampTarget, TimestampTargetCapability, ValueTarget, compile_copied_metadata_plan,
     },
     storage::{CopiedOwnershipTarget, CopiedTimestampTarget, CopiedValueTarget},
 };
@@ -25,6 +27,77 @@ pub(crate) enum MetadataUse {
     Publication,
     RemoteTransfer,
     SourceCleanup,
+}
+
+/// 数字属主明确不可用且无法组成数字对时，独立采集的真实 mode 仍可复制。
+fn has_unmapped_mode(entry: ObservedView<'_>) -> bool {
+    matches!(entry.metadata().ownership_mode(), MetadataObservation::Unsupported)
+        && entry.mode().is_some()
+        && entry.uid().zip(entry.gid()).is_none()
+}
+
+/// 列表中属主及权限一致的候选项。NFS 未映射条目跳过前还需点查。
+#[cfg(any(feature = "remote", test))]
+pub(crate) fn listed_ownership_matches(src: &ObservedEntry, dest: &ObservedEntry) -> bool {
+    if src.kind() == EntryKind::File && matches!(src.metadata().ownership_mode(), MetadataObservation::Unsupported) {
+        if src.backend_kind() == BackendKind::Nfs && src.get_mode().is_none() {
+            return false;
+        }
+        if let Some(mode) = src.get_mode()
+            && (!has_unmapped_mode(ObservedView {
+                entry: src,
+                version_index: None,
+            }) || dest.get_mode() != Some(without_unowned_set_id(mode, false, false, false)))
+        {
+            return false;
+        }
+    }
+    src.metadata().ownership_mode() == dest.metadata().ownership_mode()
+}
+
+/// NFS 目录列举可能屏蔽未映射的 set-id 位，不能仅凭列表决定跳过或重写权限。
+#[cfg(any(feature = "remote", test))]
+pub(crate) fn needs_mode_confirmation(listed: &ObservedEntry) -> bool {
+    listed.kind() == EntryKind::File
+        && listed.backend_kind() == BackendKind::Nfs
+        && matches!(listed.metadata().ownership_mode(), MetadataObservation::Unsupported)
+}
+
+#[cfg(any(feature = "remote", test))]
+pub(crate) async fn confirm_listed_mode(storage: &Storage, listed: &ObservedEntry) -> Result<bool> {
+    let ns = storage.namespace()?;
+    let current = stat_fresh(ns.as_ref(), listed.path(), None).await?;
+    checked_mode_matches(listed, &current)
+}
+
+#[cfg(any(feature = "remote", test))]
+fn checked_mode_matches(listed: &ObservedEntry, current: &SourceDescriptor) -> Result<bool> {
+    if current.kind != listed.kind()
+        || current.source_identity.identity_key() != listed.source_identity().identity_key()
+        || current.size != listed.size()
+        || listed.modified().is_some_and(|mtime| !has_mtime(current, mtime))
+    {
+        return Err(StorageError::TargetPublicationChanged {
+            path: listed.path().clone(),
+            source: None,
+        });
+    }
+    Ok(current
+        .permissions
+        .as_ref()
+        .and_then(|facts| facts.mode)
+        .is_some_and(|mode| Some(mode) == listed.get_mode()))
+}
+
+/// 远端成功写入权限后，仍需确认 NFS 身份映射及独立权限位。
+#[cfg(any(feature = "remote", test))]
+pub(crate) fn requires_ownership_readback(
+    plan: &MetadataPlan, destination: BackendKind, entry: ObservedView<'_>,
+) -> bool {
+    plan.carries_mode()
+        && (destination == BackendKind::Nfs
+            || entry.entry.backend_kind() == BackendKind::Nfs
+            || has_unmapped_mode(entry))
 }
 
 /// 从已捕获的值编译计划；不回读源端，也不修改最终路径。
@@ -41,12 +114,14 @@ pub(crate) fn copied_metadata_plan(
             });
         }
     }
-    // 清理前回读普通文件本身可能改变 atime，仍要求 mtime 及其余原始属性。
-    let accessed = !matches!(purpose, MetadataUse::SourceCleanup) || entry.entry.kind() != EntryKind::File;
+    // 内容回读和读取链接原值都可能更新 atime，且链接只写 mtime。删源前仍复核 mtime。
+    let accessed = !matches!(purpose, MetadataUse::SourceCleanup)
+        || !matches!(entry.entry.kind(), EntryKind::File | EntryKind::Symlink);
     let staged = destination.staged_destination()?;
     let target = staged.copied_metadata_target();
     let ownership = entry.metadata().ownership_mode().value();
     let mode = entry.mode().map(|mode| mode & 0o7777);
+    let mode_only = has_unmapped_mode(entry);
     let owner_permitted = ownership.is_none_or(|owner| staged.may_set_owner(owner.uid, owner.gid));
     let ownership_target = match target.map(|target| target.ownership) {
         Some(CopiedOwnershipTarget::Numeric) if owner_permitted => OwnershipTarget::Numeric,
@@ -89,13 +164,17 @@ pub(crate) fn copied_metadata_plan(
             },
         )
         .with_ownership_mode(
-            if !matches!(
-                entry.metadata().ownership_mode(),
-                MetadataObservation::NotRequested | MetadataObservation::NotApplicable
-            ) && matches!(
-                target.map(|target| target.ownership),
-                Some(CopiedOwnershipTarget::Numeric)
-            ) {
+            // 允许复制独立权限位，不以这项有损映射授权删除源文件。
+            if (!mode_only || matches!(purpose, MetadataUse::SourceCleanup))
+                && !matches!(
+                    entry.metadata().ownership_mode(),
+                    MetadataObservation::NotRequested | MetadataObservation::NotApplicable
+                )
+                && matches!(
+                    target.map(|target| target.ownership),
+                    Some(CopiedOwnershipTarget::Numeric)
+                )
+            {
                 MetadataPolicy::RequireExact
             } else if ownership.is_none() && mode.is_none() {
                 MetadataPolicy::BestEffort
@@ -124,7 +203,7 @@ pub(crate) fn copied_metadata_plan(
                 MetadataPolicy::RequireExact
             },
         );
-    Ok(compile_copied_metadata_plan(
+    let plan = compile_copied_metadata_plan(
         &MetadataPlanRequest {
             observations: entry.metadata(),
             target: MetadataTarget {
@@ -149,10 +228,99 @@ pub(crate) fn copied_metadata_plan(
             principal_mapper: None,
         },
         ownership.is_none().then_some(mode).flatten(),
-        false,
+        mode_only && entry.entry.backend_kind() == BackendKind::Nfs,
         true,
         entry.entry.kind(),
-    )?)
+    )
+    .map_err(|error| ownership_error(error.into(), destination.kind(), entry))?;
+    if mode_only
+        && !matches!(purpose, MetadataUse::SourceCleanup)
+        && let Some((_, loss)) = plan
+            .loss_report()
+            .losses()
+            .iter()
+            .find(|(family, _)| *family == MetadataFamily::OwnershipMode)
+    {
+        warn!(
+            path = %entry.entry.path(), source = ?entry.entry.backend_kind(), target = ?destination.kind(),
+            uid = ?entry.uid(), gid = ?entry.gid(), mode = ?mode, loss = ?loss,
+            "源端无法提供完整数字 UID/GID，复制计划不设置目标属主和属组"
+        );
+    }
+    Ok(plan)
+}
+
+/// 在仍持有源快照的元数据操作边界补充诊断，保留原始错误和数据发布证据。
+pub(crate) fn ownership_error(error: StorageError, target: BackendKind, entry: ObservedView<'_>) -> StorageError {
+    if target != BackendKind::Nfs {
+        return error;
+    }
+    let family = MetadataFamily::OwnershipMode;
+    let action = match &error {
+        StorageError::MetadataVerification(MetadataVerificationError::Mismatch {
+            families,
+            observation_failures,
+            ..
+        }) if families.contains(&family) && !observation_failures.iter().any(|failure| failure.family == family) => {
+            "回读不匹配"
+        }
+        StorageError::MetadataPlan(failure)
+            if failure.family() == family
+                && has_unmapped_mode(entry)
+                && matches!(
+                    failure.cause(),
+                    RefusalCause::LossRejected(
+                        SemanticLoss::OwnerAndGroupUnmapped | SemanticLoss::OwnerAndGroupDropped
+                    )
+                ) =>
+        {
+            return StorageError::NfsOwnership {
+                context: format!(
+                    "源端 {:?} 无法还原完整数字 UID/GID，目标端 NFS 无法确认属主与属组一致，禁止删源",
+                    entry.entry.backend_kind()
+                ),
+                source: Box::new(error),
+            };
+        }
+        StorageError::MetadataPlan(failure)
+            if failure.family() == family && failure.cause().side() == RefusalSide::Destination =>
+        {
+            "无法制定属主和权限复制计划"
+        }
+        other => {
+            let failure = match other {
+                StorageError::MetadataApplication(failure)
+                | StorageError::DirectPatch(DirectPatchError::Metadata(failure)) => Some(failure),
+                StorageError::Transfer(failure) => failure.metadata_failure(),
+                _ => None,
+            };
+            if !failure.is_some_and(|failure| {
+                failure
+                    .failures()
+                    .iter()
+                    .any(|item| item.family() == family && item.kind() == ApplicationFailureKind::Refused)
+            }) {
+                return error;
+            }
+            "拒绝写入"
+        }
+    };
+    let source = entry.entry.backend_kind();
+    let context = match (entry.uid(), entry.gid(), entry.mode()) {
+        (Some(uid), Some(gid), Some(mode)) => format!(
+            "源端 {source:?} 要求 UID={uid} GID={gid} mode={:04o}，目标端 NFS {action}，请检查写权限、权限位及 owner/owner_group 能否映射回原数字 ID",
+            mode & 0o7777
+        ),
+        (_, _, Some(mode)) => format!(
+            "源端 {source:?} 仅复制权限位，原始 mode={:04o}，目标端 NFS {action}，请检查 OwnershipMode 权限位和写权限",
+            mode & 0o7777
+        ),
+        _ => format!("源端 {source:?} 缺少权限位，目标端 NFS {action}，请检查 OwnershipMode"),
+    };
+    StorageError::NfsOwnership {
+        context,
+        source: Box::new(error),
+    }
 }
 
 fn aligned_mtime(nanos: i128, precision: TimePrecision) -> Result<StorageTimestamp> {
@@ -160,6 +328,37 @@ fn aligned_mtime(nanos: i128, precision: TimePrecision) -> Result<StorageTimesta
         .checked_sub(nanos.rem_euclid(precision.quantum_nanos()))
         .ok_or_else(|| operation("timestamp out of range at destination precision"))?;
     Ok(StorageTimestamp::new(value, precision)?)
+}
+
+#[test]
+fn nfs_skip_checks_unmasked_permissions_on_the_listed_file() -> Result<()> {
+    use crate::observed_fixtures::file_without_numeric_owner;
+
+    let listed = file_without_numeric_owner(BackendKind::Nfs, Some(0o640), MetadataObservation::Unsupported);
+    assert!(needs_mode_confirmation(&listed));
+    let mut current = SourceDescriptor::new(
+        listed.path().clone(),
+        listed.kind(),
+        listed.size(),
+        listed.source_identity().clone(),
+    );
+    current.inline_timestamps = listed.metadata().timestamps().value().copied();
+    current.inline_mode = Some(0o640);
+    assert!(!checked_mode_matches(&listed, &current)?);
+    for (mode, skip) in [(0o640, true), (0o6640, false), (0o600, false)] {
+        current.permissions = Some(Box::new(PermissionFacts {
+            owner: None,
+            group: None,
+            mode: Some(mode),
+        }));
+        assert_eq!(checked_mode_matches(&listed, &current)?, skip);
+    }
+    current.size = Some(4);
+    assert!(matches!(
+        checked_mode_matches(&listed, &current),
+        Err(StorageError::TargetPublicationChanged { .. })
+    ));
+    Ok(())
 }
 
 #[test]
@@ -364,11 +563,13 @@ pub(crate) async fn set_item_metadata(
                     source: Some(Box::new(source.into())),
                 })
             } else {
-                Err(source.into())
+                Err(ownership_error(source.into(), storage.kind(), view))
             };
         }
     } else {
-        plan.apply(metadata.as_ref(), &path, &version, cancel.clone()).await?;
+        plan.apply(metadata.as_ref(), &path, &version, cancel.clone())
+            .await
+            .map_err(|error| ownership_error(error.into(), storage.kind(), view))?;
     }
     match plan
         .verify_published(storage, &path, &version, None, current_anchor, cancel)
@@ -380,7 +581,7 @@ pub(crate) async fn set_item_metadata(
                 source: Some(Box::new(source.into())),
             })
         }
-        result => result.map_err(StorageError::from),
+        result => result.map_err(|error| ownership_error(error.into(), storage.kind(), view)),
     }
 }
 

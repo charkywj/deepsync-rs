@@ -69,10 +69,13 @@ async fn rewritten(
             CancellationToken::new(),
         )
         .await?;
-    assert!(matches!(
-        remove_entry(source, target, &entry, check, None).await,
-        Err(AppError::StorageError(StorageError::SourcePurgeRefused { .. }))
-    ));
+    // 无本轮发布凭据时，删源前的内容比对先于 purge 拦截等长改写。
+    let result = remove_entry(source, target, &entry, check, None).await;
+    assert!(
+        matches!(&result, Err(AppError::StorageError(StorageError::MismatchData(_)))),
+        "{result:?}"
+    );
+    source.storage().namespace()?.stat(entry.path(), false).await?;
     Ok(())
 }
 
@@ -109,7 +112,8 @@ async fn changed_mode(
     } else {
         assert!(matches!(
             result,
-            Err(AppError::StorageError(StorageError::MetadataVerification(_)))
+            Err(AppError::StorageError(StorageError::NfsOwnership { source, .. }))
+                if matches!(*source, StorageError::MetadataVerification(_))
         ));
     }
     source.storage().namespace()?.stat(entry.path(), false).await?;

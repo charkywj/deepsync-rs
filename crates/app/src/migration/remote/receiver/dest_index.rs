@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
+use crate::migration::file_copy::metadata::listed_ownership_matches;
 use data_mover::model::{EntryKind, MetadataObservation, ObservedEntry};
 use task_model::ObservedEntryExt;
 use task_model::observation::ObservedView;
@@ -197,7 +198,7 @@ fn data_check(src: &ObservedEntry, dest: &ObservedEntry) -> bool {
 /// 元数据比较：按 `ObservedEntry` 类型比较不同字段
 fn metadata_check(src: &ObservedEntry, dest: &ObservedEntry) -> bool {
     src.backend_kind() == dest.backend_kind()
-        && src.metadata().ownership_mode() == dest.metadata().ownership_mode()
+        && listed_ownership_matches(src, dest)
         && !matches!(src.metadata().acl(), MetadataObservation::Failed { .. })
         && src
             .metadata()
@@ -215,6 +216,25 @@ mod tests {
     use crate::observed_fixtures::{directory_marker, observation};
     use data_mover::model::{BackendKind, SymlinkTarget, SymlinkTargetEncoding};
     use transport::directory::NdxEntry;
+
+    #[test]
+    fn retry_checks_mode_when_both_identities_are_unmapped() {
+        use crate::observed_fixtures::file_without_numeric_owner;
+        let make = |backend, mode| file_without_numeric_owner(backend, mode, MetadataObservation::Unsupported);
+        for (backend, mode, expected) in [
+            (BackendKind::Nfs, Some(0o600), TransferDecision::MetadataOnly),
+            (BackendKind::Nfs, Some(0o6640), TransferDecision::MetadataOnly),
+            (BackendKind::Nfs, None, TransferDecision::MetadataOnly),
+            (BackendKind::Nfs, Some(0o640), TransferDecision::Skip),
+            (BackendKind::Hdfs, Some(0o640), TransferDecision::Skip),
+            (BackendKind::Hdfs, Some(0o600), TransferDecision::MetadataOnly),
+            (BackendKind::Hdfs, Some(0o6640), TransferDecision::MetadataOnly),
+        ] {
+            let mut index = DestIndex::new();
+            index.insert(Arc::new(make(backend, mode)));
+            assert_eq!(index.check(&make(backend, Some(0o6640))), expected);
+        }
+    }
 
     #[test]
     fn symlink_comparison_distinguishes_raw_text_from_its_metadata() {

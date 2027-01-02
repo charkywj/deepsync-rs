@@ -2,9 +2,9 @@
 #![allow(clippy::unwrap_used, clippy::too_many_arguments, dead_code)]
 use data_mover::model::{
     BackendIdentity, BackendKind, EntryKind, HistoryOrder, IdentityStrength, MetadataObservation, MetadataObservations,
-    MetadataProvenance, ObjectHistory, ObjectTag, ObservedEntry, OwnershipMode, RecordKind, SourceIdentity,
-    StoragePath, StorageTimestamp, SymlinkTarget, SymlinkTargetEncoding, TimePrecision, TimestampMetadata,
-    VersionRecord,
+    MetadataProvenance, ObjectHistory, ObjectTag, ObservedEntry, OwnershipMode, PermissionFacts, RecordKind,
+    SourceIdentity, StoragePath, StorageTimestamp, SymlinkTarget, SymlinkTargetEncoding, TimePrecision,
+    TimestampMetadata, VersionRecord,
 };
 use std::path::PathBuf;
 
@@ -117,6 +117,45 @@ pub fn observation(
     } else {
         entry
     }
+}
+
+/// 改写权限事实，保留实际观察的路径、时间、后端和文件身份。
+pub fn with_independent_permissions(
+    entry: ObservedEntry, ownership: MetadataObservation<OwnershipMode>, facts: PermissionFacts,
+) -> ObservedEntry {
+    let mut metadata = entry.metadata().clone();
+    metadata.set_ownership_mode(ownership);
+    entry
+        .with_metadata(metadata)
+        .with_permissions(Some(Box::new(facts)))
+        .unwrap()
+}
+
+/// 独立权限事实，可区分未请求数字身份和明确不可映射。
+pub fn file_without_numeric_owner(
+    backend: BackendKind, mode: Option<u32>, ownership: MetadataObservation<OwnershipMode>,
+) -> ObservedEntry {
+    use data_mover::model::PrincipalIdentity;
+    let entry = observation(
+        backend,
+        "file".into(),
+        EntryKind::File,
+        3,
+        [0; 3],
+        None,
+        None,
+        None,
+        None,
+    );
+    with_independent_permissions(
+        entry,
+        ownership,
+        PermissionFacts {
+            owner: (backend == BackendKind::Hdfs).then(|| PrincipalIdentity::Named("alice".into())),
+            group: None,
+            mode,
+        },
+    )
 }
 
 pub fn with_mode(entry: ObservedEntry, mode: Option<u32>) -> ObservedEntry {

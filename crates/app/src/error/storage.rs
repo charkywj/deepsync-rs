@@ -34,6 +34,12 @@ pub enum StorageError {
     NamespaceRead(#[from] NamespaceReadFailure),
     #[error(transparent)]
     MetadataVerification(#[from] MetadataVerificationError),
+    #[error("{context}。{source}")]
+    NfsOwnership {
+        context: String,
+        #[source]
+        source: Box<StorageError>,
+    },
     #[error("软链接原值与扫描记录不一致: {path}")]
     SymlinkTargetChanged { path: StoragePath },
     #[error("目标发布状态与复制结果不一致，禁止删源: {path}")]
@@ -310,6 +316,7 @@ impl StorageError {
     pub(crate) fn published_data(&self) -> Option<&TransferOutcome> {
         match self {
             Self::PublishedDataMetadata { data, .. } => Some(data),
+            Self::NfsOwnership { source, .. } => source.published_data(),
             Self::Transfer(error) => error.published_data(),
             Self::TransferAndMetadata { data, .. } => data.published_data(),
             _ => None,
@@ -329,6 +336,9 @@ impl StorageError {
                 if error.class() == FailureClass::NotFound)
     }
     pub fn is_cancelled(&self) -> bool {
+        if let Self::NfsOwnership { source, .. } = self {
+            return source.is_cancelled();
+        }
         if let Self::Transfer(failure) = self {
             // 仅认领明确的源端读取消。目标发布、检查点或清理有疑问时保留传输失败。
             return failure.phase() == TransferPhase::Transfer

@@ -55,6 +55,39 @@ async fn changed_source_is_retained_and_cleanup_never_recurses() -> Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn mode_only_copy_to_numeric_target_keeps_source() -> Result<()> {
+    use crate::observed_fixtures::with_independent_permissions;
+    use data_mover::metadata::RefusalCause;
+    use data_mover::model::{MetadataObservation, PermissionFacts};
+
+    let root = tempfile::tempdir()?;
+    let dest = tempfile::tempdir()?;
+    let source = create_storage(root.path().to_str().unwrap(), CreateStorageOptions::default()).await?;
+    let target = create_storage(dest.path().to_str().unwrap(), CreateStorageOptions::default()).await?;
+    std::fs::write(root.path().join("file"), b"payload")?;
+    let entry = observe_path(source.storage(), Path::new("file")).await?;
+    let entry = Arc::new(with_independent_permissions(
+        entry,
+        MetadataObservation::Unsupported,
+        PermissionFacts {
+            owner: None,
+            group: None,
+            mode: Some(0o640),
+        },
+    ));
+    copy_file(&source, &target, &entry, CopyOptions::default(), None).await?;
+    assert!(matches!(
+        remove_entry(&source, &target, &entry).await,
+        Err(AppError::StorageError(StorageError::MetadataPlan(error)))
+            if matches!(error.cause(), RefusalCause::LossRejected(_))
+    ));
+    assert_eq!(std::fs::read(root.path().join("file"))?, b"payload");
+    assert_eq!(std::fs::read(dest.path().join("file"))?, b"payload");
+    Ok(())
+}
+
 #[tokio::test]
 async fn confirmed_entry_cleanup_is_idempotent() -> Result<()> {
     let root = tempfile::tempdir()?;
@@ -89,6 +122,54 @@ async fn confirmed_entry_cleanup_is_idempotent() -> Result<()> {
     remove_entry(&storage, &target, &entry).await?;
     assert!(!root.path().join("file").exists());
     assert_eq!(std::fs::read(destination_root.path().join("file"))?, b"payload");
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn link_cleanup_checks_raw_target_and_mtime_but_not_access_time() -> Result<()> {
+    use rustix::fs::{AtFlags, CWD, Timespec, Timestamps, utimensat};
+    use std::os::unix::fs::symlink;
+
+    let src = tempfile::tempdir()?;
+    let dst = tempfile::tempdir()?;
+    let source = create_storage(src.path().to_str().unwrap(), CreateStorageOptions::default()).await?;
+    let target = create_storage(dst.path().to_str().unwrap(), CreateStorageOptions::default()).await?;
+    let make_link = |root: &Path, raw: &str, accessed, modified| {
+        let path = root.join("link");
+        symlink(raw, &path).unwrap();
+        let times = Timestamps {
+            last_access: Timespec {
+                tv_sec: accessed,
+                tv_nsec: 0,
+            },
+            last_modification: Timespec {
+                tv_sec: modified,
+                tv_nsec: 0,
+            },
+        };
+        utimensat(CWD, &path, &times, AtFlags::SYMLINK_NOFOLLOW).unwrap();
+    };
+    make_link(src.path(), "missing", 10, 12);
+    let entry = observe_path(source.storage(), Path::new("link")).await?;
+    // 两个目标的 atime 都不同。仅 mtime 不同时应拒绝属性，mtime 相同时应继续检查链接原值。
+    for (raw, modified) in [("missing", 13), ("changed", 12)] {
+        make_link(dst.path(), raw, 20, modified);
+        let result = remove_entry(&source, &target, &entry).await;
+        if modified == 13 {
+            assert!(matches!(
+                result,
+                Err(AppError::StorageError(StorageError::MetadataVerification(_)))
+            ));
+        } else {
+            assert!(matches!(
+                result,
+                Err(AppError::StorageError(StorageError::TargetPublicationChanged { .. }))
+            ));
+        }
+        assert!(src.path().join("link").is_symlink());
+        std::fs::remove_file(dst.path().join("link"))?;
+    }
     Ok(())
 }
 

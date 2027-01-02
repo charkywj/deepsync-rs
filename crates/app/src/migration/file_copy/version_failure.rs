@@ -18,7 +18,8 @@ pub(crate) struct VersionFailureContext {
 impl VersionFailureContext {
     pub fn for_error(error: &StorageError, source: BackendKind, destination: BackendKind) -> Self {
         let (phase, backend, metadata_only) = match error {
-            StorageError::PublishedDataMetadata { source: error, .. } => {
+            StorageError::PublishedDataMetadata { source: error, .. }
+            | StorageError::NfsOwnership { source: error, .. } => {
                 return Self::for_error(error, source, destination);
             }
             StorageError::HistoricalPublicationUnconfirmed { .. } => {

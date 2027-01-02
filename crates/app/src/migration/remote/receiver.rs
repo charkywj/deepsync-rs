@@ -501,6 +501,17 @@ fn directory_error(directory: &NdxEntry, reason: String) -> ReceiverMsg {
     }
 }
 
+/// 权限点查只有读取，无在途文件时也须受会话预算和对端断连约束。
+async fn wait_for_mode_confirmation(
+    transport: &dyn ReceiverTransport, budget: Duration, read: impl Future<Output = StorageResult<bool>>,
+) -> Result<StorageResult<bool>> {
+    tokio::select! {
+        biased;
+        () = transport.closed() => Err(TransportError::ChannelClosed.into()),
+        result = timeout(budget, read) => result.map_err(|_| AppError::RemoteSessionIdle { phase: "permission read" }),
+    }
+}
+
 /// 只有实际读到的新字节才延长请求等待。读取失败可降级，断连和进度发送失败必须退出。
 async fn read_basis(
     transport: &dyn ReceiverTransport, dest: &StorageContext, indexed: &NdxEntry, budget: Duration,
@@ -1310,11 +1321,30 @@ impl RemoteReceiverSession {
                     continue;
                 }
             }
-            let decision = if nf.entry.view().version().is_some() {
+            let mut decision = if nf.entry.view().version().is_some() {
                 TransferDecision::FullTransfer
             } else {
                 dest_index.check(&nf.entry.entry)
             };
+            if decision == TransferDecision::Skip
+                && let Some(listed) = dest_index.observed(&nf.entry.entry)
+                && copy_metadata::needs_mode_confirmation(listed)
+            {
+                let check = wait_for_mode_confirmation(
+                    transport,
+                    self.operation_timeout,
+                    copy_metadata::confirm_listed_mode(dest_storage.storage(), listed),
+                );
+                match self.read_with_payload(transport, state, dc_tx, check).await? {
+                    Ok(true) => {}
+                    Ok(false) => decision = TransferDecision::MetadataOnly,
+                    Err(error) => {
+                        let reply = state.classification_reply(progress, nf, decision, Err(error));
+                        self.send_with_payload(transport, state, dc_tx, reply).await?;
+                        continue;
+                    }
+                }
+            }
             // 匹配的链接也先请求发送端复核原值。收到回包之前不能跳过或写入旧属性。
             if nf.entry.get_is_symlink() && matches!(decision, TransferDecision::Skip | TransferDecision::MetadataOnly)
             {
