@@ -30,10 +30,42 @@ pub(crate) enum MetadataUse {
 }
 
 /// 数字属主明确不可用且无法组成数字对时，独立采集的真实 mode 仍可复制。
-pub(crate) fn copies_mode_only(entry: ObservedView<'_>) -> bool {
+fn has_unmapped_mode(entry: ObservedView<'_>) -> bool {
     matches!(entry.metadata().ownership_mode(), MetadataObservation::Unsupported)
         && entry.mode().is_some()
         && entry.uid().zip(entry.gid()).is_none()
+}
+
+/// 目标列表能否证明已满足源端属主及权限要求。
+#[cfg(any(feature = "remote", test))]
+pub(crate) fn listed_ownership_matches(src: &ObservedEntry, dest: &ObservedEntry) -> bool {
+    // NFS 列举可能已经屏蔽无法映射的 set-id 位。此时即便 mode 相同也不能
+    // 证明目标权限正确，数据一致时仍需走 MetadataOnly 应用原计划并回读。
+    if src.kind() == EntryKind::File && matches!(src.metadata().ownership_mode(), MetadataObservation::Unsupported) {
+        if src.backend_kind() == BackendKind::Nfs {
+            return false;
+        }
+        if let Some(mode) = src.get_mode()
+            && (!has_unmapped_mode(ObservedView {
+                entry: src,
+                version_index: None,
+            }) || dest.get_mode() != Some(without_unowned_set_id(mode, false, false, false)))
+        {
+            return false;
+        }
+    }
+    src.metadata().ownership_mode() == dest.metadata().ownership_mode()
+}
+
+/// 远端成功写入权限后，仍需确认 NFS 身份映射及独立权限位。
+#[cfg(any(feature = "remote", test))]
+pub(crate) fn requires_ownership_readback(
+    plan: &MetadataPlan, destination: BackendKind, entry: ObservedView<'_>,
+) -> bool {
+    plan.carries_mode()
+        && (destination == BackendKind::Nfs
+            || entry.entry.backend_kind() == BackendKind::Nfs
+            || has_unmapped_mode(entry))
 }
 
 /// 从已捕获的值编译计划；不回读源端，也不修改最终路径。
@@ -57,7 +89,7 @@ pub(crate) fn copied_metadata_plan(
     let target = staged.copied_metadata_target();
     let ownership = entry.metadata().ownership_mode().value();
     let mode = entry.mode().map(|mode| mode & 0o7777);
-    let mode_only = copies_mode_only(entry);
+    let mode_only = has_unmapped_mode(entry);
     let owner_permitted = ownership.is_none_or(|owner| staged.may_set_owner(owner.uid, owner.gid));
     let ownership_target = match target.map(|target| target.ownership) {
         Some(CopiedOwnershipTarget::Numeric) if owner_permitted => OwnershipTarget::Numeric,

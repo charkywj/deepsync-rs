@@ -1,5 +1,5 @@
 use crate::error::storage::{Result, StorageError, operation};
-use crate::migration::file_copy::metadata::{MetadataUse, copied_metadata_plan, copies_mode_only};
+use crate::migration::file_copy::metadata::{MetadataUse, copied_metadata_plan, requires_ownership_readback};
 use crate::migration::file_copy::transfer as copy_transfer;
 use crate::migration::file_copy::transfer_policy;
 use crate::storage_factory::StorageContext;
@@ -146,15 +146,12 @@ pub async fn prepare_observed_stream(
     )?;
     let metadata_plan = copied_metadata_plan(&dest.roles, entry, MetadataUse::RemoteTransfer)?;
     // SETATTR 成功不保证属主可逆或权限位已生效。保存实际应用的计划供提交后核验。
-    let metadata_check = (metadata_plan.carries_mode()
-        && (dest.roles.kind() == BackendKind::Nfs
-            || entry.entry.backend_kind() == BackendKind::Nfs
-            || copies_mode_only(entry)))
-    .then(|| PublishedMetadataCheck {
-        target: dest.roles.clone(),
-        path: p.clone(),
-        plan: metadata_plan.clone(),
-    });
+    let metadata_check =
+        requires_ownership_readback(&metadata_plan, dest.roles.kind(), entry).then(|| PublishedMetadataCheck {
+            target: dest.roles.clone(),
+            path: p.clone(),
+            plan: metadata_plan.clone(),
+        });
     let identity_key = observed.identity_key();
     let observer = Arc::new(Mutex::new(None::<CommitCallback>));
     let callback = observer.clone();
