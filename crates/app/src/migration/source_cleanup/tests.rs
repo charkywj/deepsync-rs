@@ -55,6 +55,41 @@ async fn changed_source_is_retained_and_cleanup_never_recurses() -> Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn mode_only_copy_to_numeric_target_keeps_source() -> Result<()> {
+    use data_mover::metadata::RefusalCause;
+    use data_mover::model::{MetadataObservation, PermissionFacts};
+
+    let root = tempfile::tempdir()?;
+    let dest = tempfile::tempdir()?;
+    let source = create_storage(root.path().to_str().unwrap(), CreateStorageOptions::default()).await?;
+    let target = create_storage(dest.path().to_str().unwrap(), CreateStorageOptions::default()).await?;
+    std::fs::write(root.path().join("file"), b"payload")?;
+    let entry = observe_path(source.storage(), Path::new("file")).await?;
+    let mut metadata = entry.metadata().clone();
+    metadata.set_ownership_mode(MetadataObservation::Unsupported);
+    let entry = Arc::new(
+        entry
+            .with_metadata(metadata)
+            .with_permissions(Some(Box::new(PermissionFacts {
+                owner: None,
+                group: None,
+                mode: Some(0o640),
+            })))
+            .map_err(StorageError::from)?,
+    );
+    copy_file(&source, &target, &entry, CopyOptions::default(), None).await?;
+    assert!(matches!(
+        remove_entry(&source, &target, &entry).await,
+        Err(AppError::StorageError(StorageError::MetadataPlan(error)))
+            if matches!(error.cause(), RefusalCause::LossRejected(_))
+    ));
+    assert_eq!(std::fs::read(root.path().join("file"))?, b"payload");
+    assert_eq!(std::fs::read(dest.path().join("file"))?, b"payload");
+    Ok(())
+}
+
 #[tokio::test]
 async fn confirmed_entry_cleanup_is_idempotent() -> Result<()> {
     let root = tempfile::tempdir()?;

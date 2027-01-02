@@ -56,6 +56,7 @@ struct MetadataProbe {
     cleanup_failure: AtomicBool,
     resumable: AtomicBool,
     direct: AtomicBool,
+    ignore_mode: AtomicBool,
     discarded: AtomicBool,
     tags: Mutex<Vec<ObjectTag>>,
 }
@@ -122,6 +123,14 @@ impl StagedDestination for MetadataProbe {
         if self.fail {
             return Err(role_failure("injected metadata failure"));
         }
+        if self.ignore_mode.load(Ordering::SeqCst)
+            && matches!(
+                mutation,
+                MetadataMutation::Mode(_) | MetadataMutation::NumericOwnership(_)
+            )
+        {
+            return Ok(());
+        }
         if let MetadataMutation::Tags(tags) = mutation {
             *self.tags.lock().unwrap() = tags;
             Ok(())
@@ -166,6 +175,7 @@ async fn destination(fail: bool) -> (TempDir, StorageContext, Arc<MetadataProbe>
         cleanup_failure: AtomicBool::new(false),
         resumable: AtomicBool::new(true),
         direct: AtomicBool::new(false),
+        ignore_mode: AtomicBool::new(false),
         discarded: AtomicBool::new(false),
         tags: Mutex::default(),
     });
@@ -467,7 +477,9 @@ async fn checkpoint_stream_reuses_partial_prefix_and_verifies_full_payload() {
     }
     drop(tx);
     writer.await.unwrap().unwrap();
-    commit_stream::commit_chunk_stream(resumed).await.unwrap();
+    let publication = commit_stream::publish_chunk_stream(resumed).await.unwrap();
+    publication.metadata.unwrap();
+    assert_eq!(publication.written_bytes, size - prefix as u64);
     assert_eq!(std::fs::metadata(root.path().join("file")).unwrap().len(), size);
     let mut reader = std::fs::File::open(root.path().join("file")).unwrap();
     let mut buffer = vec![0; 64 * 1024];
@@ -564,9 +576,98 @@ async fn a_selected_history_version_drives_stream_size_metadata_and_tags() {
 }
 
 #[cfg(unix)]
+fn mode_only_entry(backend: BackendKind, unsupported: bool) -> ObservedEntry {
+    use crate::observed_fixtures::observation;
+    use data_mover::model::{PermissionFacts, PrincipalIdentity};
+    let entry = observation(
+        backend,
+        "file".into(),
+        EntryKind::File,
+        3,
+        [0; 3],
+        None,
+        None,
+        None,
+        None,
+    )
+    .with_permissions(Some(Box::new(PermissionFacts {
+        owner: (backend == BackendKind::Hdfs).then(|| PrincipalIdentity::Named("alice".into())),
+        group: None,
+        mode: Some(0o6640),
+    })))
+    .unwrap();
+    // 真实列举会在独立权限事实之外显式报告数字属主不可映射。
+    let entry = if unsupported {
+        let mut metadata = entry.metadata().clone();
+        metadata.set_ownership_mode(MetadataObservation::Unsupported);
+        entry.with_metadata(metadata)
+    } else {
+        entry
+    };
+    // 接收端仅持有通过协议传输的源端快照。
+    ObservedEntry::decode_snapshot(entry.encode_snapshot().as_bytes(), entry.source_identity().backend()).unwrap()
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn stream_rejects_silently_dropped_mode_after_publication() {
+    use super::super::{FileCommitter, FileOutcome, FileTransferMode, ReceiverProgress, SessionConfig};
+    use std::fs::Permissions;
+    use transport::chunk::DataChunk;
+    let entry = Arc::new(mode_only_entry(BackendKind::Nfs, true));
+    for transfer_mode in [TransferMode::Direct, TransferMode::Checkpoint] {
+        let (root, destination, probe) = destination(false).await;
+        probe.direct.store(true, Ordering::SeqCst);
+        probe.ignore_mode.store(true, Ordering::SeqCst);
+        let path = root.path().join("file");
+        std::fs::set_permissions(&path, Permissions::from_mode(0o600)).unwrap();
+        let session = SessionConfig {
+            transfer_mode,
+            src_path: String::new(),
+            qos: None,
+            peak_qos_rate: 1.0,
+            iops: None,
+            enable_integrity_check: false,
+            enable_acl: false,
+            is_source_reserved: true,
+            block_size: None,
+            delete_target: false,
+            delta_size_threshold: None,
+        };
+        let progress = Arc::new(ReceiverProgress::new());
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut files = FileCommitter::new(
+            Arc::new(destination),
+            session,
+            tx,
+            progress.clone(),
+            CancellationToken::new(),
+        );
+        files.begin_full(1, entry.clone().into()).await;
+        files
+            .push_full(
+                1,
+                DataChunk {
+                    offset: 0,
+                    data: Bytes::from_static(b"new"),
+                },
+            )
+            .await;
+        files.commit(1, &entry, None, FileTransferMode::Full).await;
+        let outcome = rx.try_recv().unwrap().outcome;
+        assert!(
+            matches!(outcome, FileOutcome::HardError(reason) if reason.contains("数据已发布") && reason.contains("OwnershipMode"))
+        );
+        assert_eq!(progress.bytes_transferred.load(Ordering::Relaxed), 3);
+        assert_eq!(progress.files_transferred.load(Ordering::Relaxed), 0);
+        assert_eq!(std::fs::read(path).unwrap(), b"new");
+        assert!(!probe.discarded.load(Ordering::SeqCst));
+    }
+}
+
+#[cfg(unix)]
 #[tokio::test]
 async fn stream_keeps_true_mode_without_numeric_ownership() {
-    use data_mover::model::{PermissionFacts, PrincipalIdentity};
     for (backend, unsupported) in [
         (BackendKind::Hdfs, false),
         (BackendKind::Nfs, false),
@@ -574,35 +675,7 @@ async fn stream_keeps_true_mode_without_numeric_ownership() {
         (BackendKind::Nfs, true),
     ] {
         let (root, destination, _) = destination(false).await;
-        let entry = crate::observed_fixtures::observation(
-            backend,
-            "file".into(),
-            EntryKind::File,
-            3,
-            [0; 3],
-            None,
-            None,
-            None,
-            None,
-        )
-        .with_permissions(Some(Box::new(PermissionFacts {
-            owner: (backend == BackendKind::Hdfs).then(|| PrincipalIdentity::Named("alice".into())),
-            group: None,
-            mode: Some(0o6640),
-        })))
-        .unwrap();
-        // 真实列举会在独立权限事实之外显式报告数字属主不可映射。
-        let entry = if unsupported {
-            let mut metadata = entry.metadata().clone();
-            metadata.set_ownership_mode(MetadataObservation::Unsupported);
-            entry.with_metadata(metadata)
-        } else {
-            entry
-        };
-        // Use the wire round trip: the receiver only knows the advertised snapshot.
-        let entry =
-            ObservedEntry::decode_snapshot(entry.encode_snapshot().as_bytes(), entry.source_identity().backend())
-                .unwrap();
+        let entry = mode_only_entry(backend, unsupported);
         assert_eq!(entry.get_mode(), Some(0o6640));
         assert_eq!(entry.get_uid(), None);
         stream(&destination, &entry).await.unwrap();

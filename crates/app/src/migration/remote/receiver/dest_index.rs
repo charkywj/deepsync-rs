@@ -5,7 +5,8 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use data_mover::model::{EntryKind, MetadataObservation, ObservedEntry};
+use crate::migration::file_copy::metadata::copies_mode_only;
+use data_mover::model::{BackendKind, EntryKind, MetadataObservation, ObservedEntry, without_unowned_set_id};
 use task_model::ObservedEntryExt;
 use task_model::observation::ObservedView;
 use transport::directory::DirPageResult;
@@ -196,6 +197,21 @@ fn data_check(src: &ObservedEntry, dest: &ObservedEntry) -> bool {
 
 /// 元数据比较：按 `ObservedEntry` 类型比较不同字段
 fn metadata_check(src: &ObservedEntry, dest: &ObservedEntry) -> bool {
+    // NFS 列举可能已经屏蔽无法映射的 set-id 位。此时即便 mode 相同也不能
+    // 证明目标权限正确，数据一致时仍需走 MetadataOnly 应用原计划并回读。
+    if src.kind() == EntryKind::File && matches!(src.metadata().ownership_mode(), MetadataObservation::Unsupported) {
+        if src.backend_kind() == BackendKind::Nfs {
+            return false;
+        }
+        if let Some(mode) = src.get_mode()
+            && (!copies_mode_only(ObservedView {
+                entry: src,
+                version_index: None,
+            }) || dest.get_mode() != Some(without_unowned_set_id(mode, false, false, false)))
+        {
+            return false;
+        }
+    }
     src.backend_kind() == dest.backend_kind()
         && src.metadata().ownership_mode() == dest.metadata().ownership_mode()
         && !matches!(src.metadata().acl(), MetadataObservation::Failed { .. })
@@ -213,8 +229,48 @@ mod tests {
     use super::super::tests::empty_page;
     use super::*;
     use crate::observed_fixtures::{directory_marker, observation};
-    use data_mover::model::{BackendKind, SymlinkTarget, SymlinkTargetEncoding};
+    use data_mover::model::{SymlinkTarget, SymlinkTargetEncoding};
     use transport::directory::NdxEntry;
+
+    #[test]
+    fn retry_checks_mode_when_both_identities_are_unmapped() {
+        use data_mover::model::PermissionFacts;
+        let make = |backend, mode| {
+            let entry = observation(
+                backend,
+                "file".into(),
+                EntryKind::File,
+                3,
+                [0; 3],
+                None,
+                None,
+                None,
+                None,
+            )
+            .with_permissions(Some(Box::new(PermissionFacts {
+                owner: None,
+                group: None,
+                mode,
+            })))
+            .unwrap();
+            let mut facts = entry.metadata().clone();
+            facts.set_ownership_mode(MetadataObservation::Unsupported);
+            entry.with_metadata(facts)
+        };
+        for (backend, mode, expected) in [
+            (BackendKind::Nfs, Some(0o600), TransferDecision::MetadataOnly),
+            (BackendKind::Nfs, Some(0o6640), TransferDecision::MetadataOnly),
+            (BackendKind::Nfs, None, TransferDecision::MetadataOnly),
+            (BackendKind::Nfs, Some(0o640), TransferDecision::MetadataOnly),
+            (BackendKind::Hdfs, Some(0o640), TransferDecision::Skip),
+            (BackendKind::Hdfs, Some(0o600), TransferDecision::MetadataOnly),
+            (BackendKind::Hdfs, Some(0o6640), TransferDecision::MetadataOnly),
+        ] {
+            let mut index = DestIndex::new();
+            index.insert(Arc::new(make(backend, mode)));
+            assert_eq!(index.check(&make(backend, Some(0o6640))), expected);
+        }
+    }
 
     #[test]
     fn symlink_comparison_distinguishes_raw_text_from_its_metadata() {

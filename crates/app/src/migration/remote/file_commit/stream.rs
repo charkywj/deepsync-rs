@@ -1,14 +1,15 @@
 use crate::error::storage::{Result, StorageError, operation};
-use crate::migration::file_copy::metadata::{MetadataUse, copied_metadata_plan};
+use crate::migration::file_copy::metadata::{MetadataUse, copied_metadata_plan, copies_mode_only};
 use crate::migration::file_copy::transfer as copy_transfer;
 use crate::migration::file_copy::transfer_policy;
 use crate::storage_factory::StorageContext;
+use data_mover::metadata::MetadataPlan;
 use data_mover::model::*;
 use task_model::TransferMode;
 
 use crate::byte_resume::CommitCallback;
 use blake3::Hash;
-use data_mover::storage::{PositionedChunk, WriteProgress, WriteProgressObserver};
+use data_mover::storage::{PositionedChunk, Storage, WriteProgress, WriteProgressObserver};
 use data_mover::{
     storage::{self, PositionedByteStream, SourceDescriptor},
     transfer::{
@@ -39,7 +40,14 @@ impl From<PositionedChunk> for StreamChunk {
     }
 }
 
+struct PublishedMetadataCheck {
+    target: Storage,
+    path: StoragePath,
+    plan: MetadataPlan,
+}
+
 struct WriteState {
+    metadata_check: Option<PublishedMetadataCheck>,
     session: Option<ExpertDestinationSession>,
     direct: Option<DirectPatchSession>,
     written_bytes: u64,
@@ -137,6 +145,16 @@ pub async fn prepare_observed_stream(
         identity,
     )?;
     let metadata_plan = copied_metadata_plan(&dest.roles, entry, MetadataUse::RemoteTransfer)?;
+    // SETATTR 成功不保证属主可逆或权限位已生效。保存实际应用的计划供提交后核验。
+    let metadata_check = (metadata_plan.carries_mode()
+        && (dest.roles.kind() == BackendKind::Nfs
+            || entry.entry.backend_kind() == BackendKind::Nfs
+            || copies_mode_only(entry)))
+    .then(|| PublishedMetadataCheck {
+        target: dest.roles.clone(),
+        path: p.clone(),
+        plan: metadata_plan.clone(),
+    });
     let identity_key = observed.identity_key();
     let observer = Arc::new(Mutex::new(None::<CommitCallback>));
     let callback = observer.clone();
@@ -179,6 +197,7 @@ pub async fn prepare_observed_stream(
         (Some(session), None)
     };
     let state = WriteState {
+        metadata_check,
         session,
         direct,
         written_bytes: 0,
@@ -255,31 +274,69 @@ async fn write_input(incoming: Input, handle: &StreamHandle, on_committed: Commi
         Err(failure) => Err(failure.cleanup_for_policy(transfer_policy(mode)).await.into()),
     }
 }
+
+/// 发布字节已确认，元数据回读失败也不能抹掉这部分进度。
+pub(super) struct StreamPublication {
+    pub written_bytes: u64,
+    pub metadata: Result<()>,
+}
+
+#[cfg(test)]
 pub async fn commit_chunk_stream(handle: StreamHandle) -> Result<()> {
+    publish_chunk_stream(handle).await?.metadata
+}
+
+pub(super) async fn publish_chunk_stream(handle: StreamHandle) -> Result<StreamPublication> {
     let mut state = handle.state.lock().await;
-    if let Some(direct) = state.direct.take() {
+    let version = if let Some(direct) = state.direct.take() {
         state.written_bytes = direct.complete().await?;
-        return Ok(());
-    }
-    let evidence = ExpertSourceEvidence {
-        source_size: state.size,
-        blake3: state.digest,
-        identity_key: state.identity_key,
-        source_qos: storage::SourceQosStats {
-            logical_bytes: state.bytes,
-            ..Default::default()
-        },
+        None
+    } else {
+        let evidence = ExpertSourceEvidence {
+            source_size: state.size,
+            blake3: state.digest,
+            identity_key: state.identity_key,
+            source_qos: storage::SourceQosStats {
+                logical_bytes: state.bytes,
+                ..Default::default()
+            },
+        };
+        let result = state
+            .transferred
+            .take()
+            .ok_or_else(|| operation("no successful staged write"))?
+            .complete(evidence)
+            .await;
+        match result {
+            Ok(outcome) => {
+                state.written_bytes = copy_transfer::newly_written_bytes(&outcome);
+                outcome.destination_version
+            }
+            Err(failure) => return Err(failure.cleanup_for_policy(transfer_policy(state.mode)).await.into()),
+        }
     };
-    let result = state
-        .transferred
-        .take()
-        .ok_or_else(|| operation("no successful staged write"))?
-        .complete(evidence)
-        .await;
-    match result {
-        Ok(_) => Ok(()),
-        Err(failure) => Err(failure.cleanup_for_policy(transfer_policy(state.mode)).await.into()),
-    }
+    let check = state.metadata_check.take();
+    let size = state.size;
+    let written_bytes = state.written_bytes;
+    drop(state);
+    let metadata = if let Some(check) = check {
+        copy_transfer::verify_published_file(
+            &check.plan,
+            &check.target,
+            &check.path,
+            size,
+            version.as_deref(),
+            handle.cancel,
+        )
+        .await
+        .map(|_| ())
+    } else {
+        Ok(())
+    };
+    Ok(StreamPublication {
+        written_bytes,
+        metadata,
+    })
 }
 #[cfg(test)]
 #[path = "stream_tests.rs"]

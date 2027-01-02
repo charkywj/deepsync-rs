@@ -14,8 +14,8 @@ use tracing::warn;
 use data_mover::{
     metadata::{
         AclTarget, ApplicationFailureKind, MetadataPlan, MetadataPlanRequest, MetadataPolicies, MetadataPolicy,
-        MetadataTarget, MetadataVerificationError, OwnershipTarget, TimestampTarget, TimestampTargetCapability,
-        ValueTarget, compile_copied_metadata_plan,
+        MetadataTarget, MetadataVerificationError, OwnershipTarget, RefusalSide, TimestampTarget,
+        TimestampTargetCapability, ValueTarget, compile_copied_metadata_plan,
     },
     storage::{CopiedOwnershipTarget, CopiedTimestampTarget, CopiedValueTarget},
 };
@@ -27,6 +27,13 @@ pub(crate) enum MetadataUse {
     Publication,
     RemoteTransfer,
     SourceCleanup,
+}
+
+/// 数字属主明确不可用且无法组成数字对时，独立采集的真实 mode 仍可复制。
+pub(crate) fn copies_mode_only(entry: ObservedView<'_>) -> bool {
+    matches!(entry.metadata().ownership_mode(), MetadataObservation::Unsupported)
+        && entry.mode().is_some()
+        && entry.uid().zip(entry.gid()).is_none()
 }
 
 /// 从已捕获的值编译计划；不回读源端，也不修改最终路径。
@@ -49,10 +56,7 @@ pub(crate) fn copied_metadata_plan(
     let target = staged.copied_metadata_target();
     let ownership = entry.metadata().ownership_mode().value();
     let mode = entry.mode().map(|mode| mode & 0o7777);
-    // 无法组成数字属主对时只复制实际观察到的权限位。失败或缺失 mode 不能走这条路径。
-    let mode_only = matches!(entry.metadata().ownership_mode(), MetadataObservation::Unsupported)
-        && mode.is_some()
-        && entry.uid().zip(entry.gid()).is_none();
+    let mode_only = copies_mode_only(entry);
     let owner_permitted = ownership.is_none_or(|owner| staged.may_set_owner(owner.uid, owner.gid));
     let ownership_target = match target.map(|target| target.ownership) {
         Some(CopiedOwnershipTarget::Numeric) if owner_permitted => OwnershipTarget::Numeric,
@@ -95,7 +99,8 @@ pub(crate) fn copied_metadata_plan(
             },
         )
         .with_ownership_mode(
-            if !mode_only
+            // 允许复制独立权限位，不以这项有损映射授权删除源文件。
+            if (!mode_only || matches!(purpose, MetadataUse::SourceCleanup))
                 && !matches!(
                     entry.metadata().ownership_mode(),
                     MetadataObservation::NotRequested | MetadataObservation::NotApplicable
@@ -194,7 +199,11 @@ pub(crate) fn ownership_error(error: StorageError, target: BackendKind, entry: O
         }) if families.contains(&family) && !observation_failures.iter().any(|failure| failure.family == family) => {
             "回读不匹配"
         }
-        StorageError::MetadataPlan(failure) if failure.family() == family => "无法制定属主和权限复制计划",
+        StorageError::MetadataPlan(failure)
+            if failure.family() == family && failure.cause().side() == RefusalSide::Destination =>
+        {
+            "无法制定属主和权限复制计划"
+        }
         other => {
             let failure = match other {
                 StorageError::MetadataApplication(failure)
@@ -214,16 +223,16 @@ pub(crate) fn ownership_error(error: StorageError, target: BackendKind, entry: O
         }
     };
     let source = entry.entry.backend_kind();
-    let context = match entry.metadata().ownership_mode().value() {
-        Some(owner) => format!(
-            "源端 {source:?} 要求 UID={} GID={} mode={:04o}，目标端 NFS {action}，请检查写权限、权限位及 owner/owner_group 能否映射回原数字 ID",
-            owner.uid,
-            owner.gid,
-            owner.mode & 0o7777
+    let context = match (entry.uid(), entry.gid(), entry.mode()) {
+        (Some(uid), Some(gid), Some(mode)) => format!(
+            "源端 {source:?} 要求 UID={uid} GID={gid} mode={:04o}，目标端 NFS {action}，请检查写权限、权限位及 owner/owner_group 能否映射回原数字 ID",
+            mode & 0o7777
         ),
-        None => {
-            format!("源端 {source:?} 未提供完整数字属主，目标端 NFS {action}，请检查 OwnershipMode 的权限位和身份映射")
-        }
+        (_, _, Some(mode)) => format!(
+            "源端 {source:?} 仅复制权限位，原始 mode={:04o}，目标端 NFS {action}，请检查 OwnershipMode 权限位和写权限",
+            mode & 0o7777
+        ),
+        _ => format!("源端 {source:?} 缺少权限位，目标端 NFS {action}，请检查 OwnershipMode"),
     };
     StorageError::NfsOwnership {
         context,

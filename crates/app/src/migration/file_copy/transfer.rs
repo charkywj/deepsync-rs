@@ -3,14 +3,15 @@
 use std::{fmt, ptr, sync::Arc};
 
 use data_mover::metadata::MetadataPlan;
-use data_mover::model::{EntryKind, ObservedEntry, SourceVersion};
-use data_mover::storage::{DeleteMarkerOutcome, SourceDescriptor};
+use data_mover::model::{EntryKind, ObservedEntry, SourceVersion, StoragePath};
+use data_mover::storage::{DeleteMarkerOutcome, SourceDescriptor, Storage};
 use data_mover::transfer::{
     self, FailedDataCleanup, MetadataFailurePolicy, MetadataTransferMode, ReadBackVerification, TransferIdentity,
     TransferOutcome, TransferRequest,
 };
 use task_model::TransferMode;
 use task_model::observation::{EntryStatistics, ObservedItem};
+use tokio_util::sync::CancellationToken;
 
 use super::metadata::{MetadataUse, copied_metadata_plan, ownership_error};
 use super::{CopyOptions, transfer_policy};
@@ -184,26 +185,22 @@ async fn execute_file(
             });
         }
     };
-    let target = plan
-        .verify_published(
-            destination.storage(),
-            &view.source_path()?,
-            &SourceVersion::Current,
-            outcome.destination_version.as_deref(),
-            None,
-            options.cancel.clone().unwrap_or_default(),
-        )
-        .await
-        .map_err(|error| StorageError::PublishedDataMetadata {
+    let target = verify_published_file(
+        &plan,
+        destination.storage(),
+        &view.source_path()?,
+        view.get_size(),
+        outcome.destination_version.as_deref(),
+        options.cancel.clone().unwrap_or_default(),
+    )
+    .await
+    .map_err(|error| match error {
+        StorageError::MetadataVerification(_) => StorageError::PublishedDataMetadata {
             data: Box::new(outcome.clone()),
-            source: Box::new(ownership_error(error.into(), destination.storage().kind(), view)),
-        })?;
-    if target.kind != EntryKind::File || target.size != Some(view.get_size()) {
-        return Err(StorageError::TargetPublicationChanged {
-            path: target.path,
-            source: None,
-        });
-    }
+            source: Box::new(ownership_error(error, destination.storage().kind(), view)),
+        },
+        other => other,
+    })?;
     Ok((
         outcome,
         CopiedPublication {
@@ -211,6 +208,28 @@ async fn execute_file(
             target,
         },
     ))
+}
+
+/// 两种传输入口均以原计划核验已发布版本，再确认目标仍为预期大小的普通文件。
+pub(crate) async fn verify_published_file(
+    plan: &MetadataPlan, destination: &Storage, path: &StoragePath, size: u64, version: Option<&str>,
+    cancel: CancellationToken,
+) -> Result<SourceDescriptor> {
+    let target = plan
+        .verify_published(destination, path, &SourceVersion::Current, version, None, cancel)
+        .await?;
+    if target.kind != EntryKind::File || target.size != Some(size) {
+        return Err(StorageError::TargetPublicationChanged {
+            path: target.path,
+            source: None,
+        });
+    }
+    Ok(target)
+}
+
+/// 已确认发布的本轮写入量，扣除从目标端恢复的前缀。
+pub(crate) fn newly_written_bytes(outcome: &TransferOutcome) -> u64 {
+    outcome.transferred_bytes.saturating_sub(outcome.reused_bytes)
 }
 
 async fn execute_native(
@@ -262,7 +281,7 @@ async fn execute_native(
             Err(failure) => failure.published_data(),
         };
         if let Some(data) = data {
-            counter.add_published(data.transferred_bytes.saturating_sub(data.reused_bytes));
+            counter.add_published(newly_written_bytes(data));
         }
     }
     drop(writes);

@@ -406,11 +406,25 @@ async fn finalize_file(
         return CommitOutcome::HashMismatch;
     }
 
-    // 引擎完成读回校验与发布。
-    if let Err(e) = commit_stream::commit_chunk_stream(handle).await {
-        let e = ownership_error(e, target, entry.view().payload());
-        error!("[dc] commit {:?}: {}", entry.get_relative_path(), e);
-        return CommitOutcome::HardError(AppError::from(e));
+    let published = match commit_stream::publish_chunk_stream(handle).await {
+        Ok(published) => published,
+        Err(error) => {
+            let error = ownership_error(error, target, entry.view().payload());
+            error!("[dc] commit {:?}: {}", entry.get_relative_path(), error);
+            return CommitOutcome::HardError(error.into());
+        }
+    };
+    progress
+        .bytes_transferred
+        .fetch_add(published.written_bytes, Ordering::Relaxed);
+    if let Err(error) = published.metadata {
+        let error = ownership_error(error, target, entry.view().payload());
+        error!(
+            "[dc] verify published metadata {:?}: {}",
+            entry.get_relative_path(),
+            error
+        );
+        return stage_error("数据已发布，但元数据未就绪，禁止删源", error.into());
     }
 
     if entry.get_is_dir() {
@@ -418,7 +432,6 @@ async fn finalize_file(
     } else {
         progress.files_transferred.fetch_add(1, Ordering::Relaxed);
     }
-    progress.bytes_transferred.fetch_add(size, Ordering::Relaxed);
     CommitOutcome::Success
 }
 
