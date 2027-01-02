@@ -49,6 +49,10 @@ pub mod prelude {
     pub use crate::scan::{ScanRequest, scan};
 }
 
+#[cfg(all(test, unix))]
+#[path = "../../../tests/support/copy_metadata_log.rs"]
+mod copy_metadata_log;
+
 #[cfg(test)]
 #[path = "../../../tests/support/observed.rs"]
 mod observed_fixtures;

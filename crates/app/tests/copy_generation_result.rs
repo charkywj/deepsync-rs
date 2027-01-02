@@ -6,7 +6,11 @@ use app::{callback::CallbackEndpoint, config::SyncJobConfig, migration::sync};
 use rustls::crypto::ring::default_provider;
 use task_model::{SourceCleanupPolicy, TransferMode};
 use tokio_util::sync::CancellationToken;
+use tracing::subscriber::set_global_default;
 use utils::app_config::{AppConfig, ConfigScope};
+
+#[path = "../../../tests/support/copy_metadata_log.rs"]
+mod copy_metadata_log;
 
 type TestResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -49,6 +53,9 @@ fn request(scope: ConfigScope) -> TestResult<SyncJobConfig> {
 #[ignore = "requires the isolated copy generation lab"]
 async fn copy_generation_callback_entrypoint() -> TestResult<()> {
     let mut job = request(ConfigScope::All)?;
+    let (subscriber, path) = copy_metadata_log::subscriber(Path::new(&job.job_dir))?;
+    set_global_default(subscriber)?;
+    eprintln!("copy metadata log: {}", path.display());
     if env::var_os("LAB_COPY_RESULT_RESUME").is_some() {
         job.transfer_mode = TransferMode::Checkpoint;
         job.qos = env::var("LAB_COPY_RESULT_QOS").ok();

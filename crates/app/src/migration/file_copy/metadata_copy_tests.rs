@@ -1,8 +1,12 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::copy_bytes::CopyBytes;
+#[cfg(unix)]
+use crate::copy_metadata_log;
 use std::path::Path;
 use std::sync::Arc;
+#[cfg(unix)]
+use tracing::subscriber::with_default;
 
 use data_mover::model::{FailureClass, MetadataFamily, MetadataObservation, MetadataObservations, Transience};
 
@@ -209,7 +213,19 @@ async fn unsupported_ownership_requires_mode_and_cannot_discard_a_numeric_pair()
     );
     assert!(matches!(error, StorageError::MetadataPlan(err) if err.cause() == RefusalCause::SourceCannotObserve));
     let entry = file_without_numeric_owner(BackendKind::Nfs, Some(0o640), MetadataObservation::Unsupported);
-    let mapped = plan(&entry)?;
+    let job = tempfile::tempdir()?;
+    let (subscriber, log) = copy_metadata_log::subscriber(job.path())?;
+    let mapped = with_default(subscriber, || plan(&entry))?;
+    let warning = std::fs::read_to_string(log)?;
+    for field in [
+        "path=file",
+        "source=Nfs",
+        "target=Local",
+        "UID/GID",
+        "loss=OwnerAndGroupUnmapped",
+    ] {
+        assert!(warning.contains(field), "missing {field} in {warning}");
+    }
     assert!(mapped.carries_mode());
     assert!(
         mapped
