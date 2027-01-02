@@ -1,6 +1,8 @@
 //! 从已捕获的原生观察编译复制元数据计划。
 use super::namespace::{read_only, stat_fresh};
 use crate::error::storage::{Result, StorageError, operation};
+#[cfg(test)]
+use crate::observed_fixtures::file_without_numeric_owner;
 use crate::storage_factory::path;
 use data_mover::model::*;
 use data_mover::storage::{
@@ -332,8 +334,6 @@ fn aligned_mtime(nanos: i128, precision: TimePrecision) -> Result<StorageTimesta
 
 #[test]
 fn nfs_skip_checks_unmasked_permissions_on_the_listed_file() -> Result<()> {
-    use crate::observed_fixtures::file_without_numeric_owner;
-
     let listed = file_without_numeric_owner(BackendKind::Nfs, Some(0o640), MetadataObservation::Unsupported);
     assert!(needs_mode_confirmation(&listed));
     let mut current = SourceDescriptor::new(

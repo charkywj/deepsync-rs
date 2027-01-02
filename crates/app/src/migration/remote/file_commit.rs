@@ -406,10 +406,13 @@ async fn finalize_file(
         return CommitOutcome::HashMismatch;
     }
 
-    let published = match commit_stream::publish_chunk_stream(handle).await {
+    let with_ownership_context = |error| ownership_error(error, target, entry.view().payload());
+    let published = match commit_stream::publish_chunk_stream(handle)
+        .await
+        .map_err(with_ownership_context)
+    {
         Ok(published) => published,
         Err(error) => {
-            let error = ownership_error(error, target, entry.view().payload());
             error!("[dc] commit {:?}: {}", entry.get_relative_path(), error);
             return CommitOutcome::HardError(error.into());
         }
@@ -417,8 +420,7 @@ async fn finalize_file(
     progress
         .bytes_transferred
         .fetch_add(published.written_bytes, Ordering::Relaxed);
-    if let Err(error) = published.metadata {
-        let error = ownership_error(error, target, entry.view().payload());
+    if let Err(error) = published.metadata.map_err(with_ownership_context) {
         error!(
             "[dc] verify published metadata {:?}: {}",
             entry.get_relative_path(),
