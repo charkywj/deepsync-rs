@@ -278,6 +278,7 @@ pub(super) struct StreamPublication {
     pub metadata: Result<()>,
 }
 
+/// 仅用于无需检查字节进度的流及存储契约测试，合并发布和元数据结果。
 #[cfg(test)]
 pub async fn commit_chunk_stream(handle: StreamHandle) -> Result<()> {
     publish_chunk_stream(handle).await?.metadata

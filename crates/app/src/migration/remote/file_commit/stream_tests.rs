@@ -576,34 +576,9 @@ async fn a_selected_history_version_drives_stream_size_metadata_and_tags() {
 }
 
 #[cfg(unix)]
-fn mode_only_entry(backend: BackendKind, unsupported: bool) -> ObservedEntry {
-    use crate::observed_fixtures::observation;
-    use data_mover::model::{PermissionFacts, PrincipalIdentity};
-    let entry = observation(
-        backend,
-        "file".into(),
-        EntryKind::File,
-        3,
-        [0; 3],
-        None,
-        None,
-        None,
-        None,
-    )
-    .with_permissions(Some(Box::new(PermissionFacts {
-        owner: (backend == BackendKind::Hdfs).then(|| PrincipalIdentity::Named("alice".into())),
-        group: None,
-        mode: Some(0o6640),
-    })))
-    .unwrap();
-    // 真实列举会在独立权限事实之外显式报告数字属主不可映射。
-    let entry = if unsupported {
-        let mut metadata = entry.metadata().clone();
-        metadata.set_ownership_mode(MetadataObservation::Unsupported);
-        entry.with_metadata(metadata)
-    } else {
-        entry
-    };
+fn mode_only_entry(backend: BackendKind, ownership: MetadataObservation<OwnershipMode>) -> ObservedEntry {
+    use crate::observed_fixtures::file_without_numeric_owner;
+    let entry = file_without_numeric_owner(backend, Some(0o6640), ownership);
     // 接收端仅持有通过协议传输的源端快照。
     ObservedEntry::decode_snapshot(entry.encode_snapshot().as_bytes(), entry.source_identity().backend()).unwrap()
 }
@@ -614,7 +589,7 @@ async fn stream_rejects_silently_dropped_mode_after_publication() {
     use super::super::{FileCommitter, FileOutcome, FileTransferMode, ReceiverProgress, SessionConfig};
     use std::fs::Permissions;
     use transport::chunk::DataChunk;
-    let entry = Arc::new(mode_only_entry(BackendKind::Nfs, true));
+    let entry = Arc::new(mode_only_entry(BackendKind::Nfs, MetadataObservation::Unsupported));
     for transfer_mode in [TransferMode::Direct, TransferMode::Checkpoint] {
         let (root, destination, probe) = destination(false).await;
         probe.direct.store(true, Ordering::SeqCst);
@@ -668,14 +643,14 @@ async fn stream_rejects_silently_dropped_mode_after_publication() {
 #[cfg(unix)]
 #[tokio::test]
 async fn stream_keeps_true_mode_without_numeric_ownership() {
-    for (backend, unsupported) in [
-        (BackendKind::Hdfs, false),
-        (BackendKind::Nfs, false),
-        (BackendKind::Hdfs, true),
-        (BackendKind::Nfs, true),
+    for (backend, ownership) in [
+        (BackendKind::Hdfs, MetadataObservation::NotRequested),
+        (BackendKind::Nfs, MetadataObservation::NotRequested),
+        (BackendKind::Hdfs, MetadataObservation::Unsupported),
+        (BackendKind::Nfs, MetadataObservation::Unsupported),
     ] {
         let (root, destination, _) = destination(false).await;
-        let entry = mode_only_entry(backend, unsupported);
+        let entry = mode_only_entry(backend, ownership);
         assert_eq!(entry.get_mode(), Some(0o6640));
         assert_eq!(entry.get_uid(), None);
         stream(&destination, &entry).await.unwrap();

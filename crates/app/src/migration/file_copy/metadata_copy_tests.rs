@@ -137,6 +137,7 @@ async fn data_and_source_metadata_failures_are_both_preserved_with_zero_complete
 #[tokio::test]
 async fn checkpoint_preserves_mode_without_fabricating_numeric_ownership()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
+    use crate::observed_fixtures::with_independent_permissions;
     use data_mover::model::{PermissionFacts, PrincipalIdentity};
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     use task_model::TransferMode;
@@ -149,17 +150,15 @@ async fn checkpoint_preserves_mode_without_fabricating_numeric_ownership()
         let file = src.path().join(name);
         std::fs::write(&file, b"payload")?;
         let entry = observe_path(source.storage(), Path::new(name)).await?;
-        let mut facts = entry.metadata().clone();
-        facts.set_ownership_mode(MetadataObservation::Unsupported);
-        let entry = Arc::new(
-            entry
-                .with_metadata(facts)
-                .with_permissions(Some(Box::new(PermissionFacts {
-                    owner: None,
-                    group: group.clone(),
-                    mode: Some(0o6640),
-                })))?,
-        );
+        let entry = Arc::new(with_independent_permissions(
+            entry,
+            MetadataObservation::Unsupported,
+            PermissionFacts {
+                owner: None,
+                group: group.clone(),
+                mode: Some(0o6640),
+            },
+        ));
         let options = CopyOptions {
             transfer_mode: TransferMode::Checkpoint,
             enable_integrity_check: true,
@@ -182,27 +181,14 @@ async fn checkpoint_preserves_mode_without_fabricating_numeric_ownership()
 async fn unsupported_ownership_requires_mode_and_cannot_discard_a_numeric_pair()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
     use super::metadata::{MetadataUse, copied_metadata_plan, ownership_error};
-    use crate::observed_fixtures::observation;
+    use crate::observed_fixtures::file_without_numeric_owner;
     use data_mover::metadata::{RefusalCause, SemanticLoss};
-    use data_mover::model::{BackendKind, EntryKind, ObservedEntry, PermissionFacts, PrincipalIdentity};
+    use data_mover::model::{BackendKind, ObservedEntry, PermissionFacts, PrincipalIdentity};
     use task_model::observation::ObservedView;
 
     let dst = tempfile::tempdir()?;
     let target = create_storage(&dst.path().to_string_lossy(), CreateStorageOptions::default()).await?;
-    let entry = observation(
-        BackendKind::Nfs,
-        "file".into(),
-        EntryKind::File,
-        3,
-        [0; 3],
-        None,
-        None,
-        None,
-        None,
-    );
-    let mut facts = entry.metadata().clone();
-    facts.set_ownership_mode(MetadataObservation::Unsupported);
-    let entry = entry.with_metadata(facts);
+    let entry = file_without_numeric_owner(BackendKind::Nfs, None, MetadataObservation::Unsupported);
     let plan = |entry: &ObservedEntry| {
         copied_metadata_plan(
             target.storage(),
@@ -222,11 +208,7 @@ async fn unsupported_ownership_requires_mode_and_cannot_discard_a_numeric_pair()
         },
     );
     assert!(matches!(error, StorageError::MetadataPlan(err) if err.cause() == RefusalCause::SourceCannotObserve));
-    let entry = entry.with_permissions(Some(Box::new(PermissionFacts {
-        owner: None,
-        group: None,
-        mode: Some(0o640),
-    })))?;
+    let entry = file_without_numeric_owner(BackendKind::Nfs, Some(0o640), MetadataObservation::Unsupported);
     let mapped = plan(&entry)?;
     assert!(mapped.carries_mode());
     assert!(

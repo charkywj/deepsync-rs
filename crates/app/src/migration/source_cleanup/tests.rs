@@ -58,6 +58,7 @@ async fn changed_source_is_retained_and_cleanup_never_recurses() -> Result<()> {
 #[cfg(unix)]
 #[tokio::test]
 async fn mode_only_copy_to_numeric_target_keeps_source() -> Result<()> {
+    use crate::observed_fixtures::with_independent_permissions;
     use data_mover::metadata::RefusalCause;
     use data_mover::model::{MetadataObservation, PermissionFacts};
 
@@ -67,18 +68,15 @@ async fn mode_only_copy_to_numeric_target_keeps_source() -> Result<()> {
     let target = create_storage(dest.path().to_str().unwrap(), CreateStorageOptions::default()).await?;
     std::fs::write(root.path().join("file"), b"payload")?;
     let entry = observe_path(source.storage(), Path::new("file")).await?;
-    let mut metadata = entry.metadata().clone();
-    metadata.set_ownership_mode(MetadataObservation::Unsupported);
-    let entry = Arc::new(
-        entry
-            .with_metadata(metadata)
-            .with_permissions(Some(Box::new(PermissionFacts {
-                owner: None,
-                group: None,
-                mode: Some(0o640),
-            })))
-            .map_err(StorageError::from)?,
-    );
+    let entry = Arc::new(with_independent_permissions(
+        entry,
+        MetadataObservation::Unsupported,
+        PermissionFacts {
+            owner: None,
+            group: None,
+            mode: Some(0o640),
+        },
+    ));
     copy_file(&source, &target, &entry, CopyOptions::default(), None).await?;
     assert!(matches!(
         remove_entry(&source, &target, &entry).await,

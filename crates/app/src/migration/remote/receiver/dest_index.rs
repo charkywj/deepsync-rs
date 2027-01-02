@@ -219,29 +219,8 @@ mod tests {
 
     #[test]
     fn retry_checks_mode_when_both_identities_are_unmapped() {
-        use data_mover::model::PermissionFacts;
-        let make = |backend, mode| {
-            let entry = observation(
-                backend,
-                "file".into(),
-                EntryKind::File,
-                3,
-                [0; 3],
-                None,
-                None,
-                None,
-                None,
-            )
-            .with_permissions(Some(Box::new(PermissionFacts {
-                owner: None,
-                group: None,
-                mode,
-            })))
-            .unwrap();
-            let mut facts = entry.metadata().clone();
-            facts.set_ownership_mode(MetadataObservation::Unsupported);
-            entry.with_metadata(facts)
-        };
+        use crate::observed_fixtures::file_without_numeric_owner;
+        let make = |backend, mode| file_without_numeric_owner(backend, mode, MetadataObservation::Unsupported);
         for (backend, mode, expected) in [
             (BackendKind::Nfs, Some(0o600), TransferDecision::MetadataOnly),
             (BackendKind::Nfs, Some(0o6640), TransferDecision::MetadataOnly),
