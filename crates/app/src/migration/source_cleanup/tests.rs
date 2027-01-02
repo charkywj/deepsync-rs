@@ -127,6 +127,54 @@ async fn confirmed_entry_cleanup_is_idempotent() -> Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn link_cleanup_checks_raw_target_and_mtime_but_not_access_time() -> Result<()> {
+    use rustix::fs::{AtFlags, CWD, Timespec, Timestamps, utimensat};
+    use std::os::unix::fs::symlink;
+
+    let src = tempfile::tempdir()?;
+    let dst = tempfile::tempdir()?;
+    let source = create_storage(src.path().to_str().unwrap(), CreateStorageOptions::default()).await?;
+    let target = create_storage(dst.path().to_str().unwrap(), CreateStorageOptions::default()).await?;
+    let make_link = |root: &Path, raw: &str, accessed, modified| {
+        let path = root.join("link");
+        symlink(raw, &path).unwrap();
+        let times = Timestamps {
+            last_access: Timespec {
+                tv_sec: accessed,
+                tv_nsec: 0,
+            },
+            last_modification: Timespec {
+                tv_sec: modified,
+                tv_nsec: 0,
+            },
+        };
+        utimensat(CWD, &path, &times, AtFlags::SYMLINK_NOFOLLOW).unwrap();
+    };
+    make_link(src.path(), "missing", 10, 12);
+    let entry = observe_path(source.storage(), Path::new("link")).await?;
+    // 两个目标的 atime 都不同。仅 mtime 不同时应拒绝属性，mtime 相同时应继续检查链接原值。
+    for (raw, modified) in [("missing", 13), ("changed", 12)] {
+        make_link(dst.path(), raw, 20, modified);
+        let result = remove_entry(&source, &target, &entry).await;
+        if modified == 13 {
+            assert!(matches!(
+                result,
+                Err(AppError::StorageError(StorageError::MetadataVerification(_)))
+            ));
+        } else {
+            assert!(matches!(
+                result,
+                Err(AppError::StorageError(StorageError::TargetPublicationChanged { .. }))
+            ));
+        }
+        assert!(src.path().join("link").is_symlink());
+        std::fs::remove_file(dst.path().join("link"))?;
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn child_removal_does_not_replace_the_original_directory_mtime() -> Result<()> {
     let source_root = tempfile::tempdir()?;

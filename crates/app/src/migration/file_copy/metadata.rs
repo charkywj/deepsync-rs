@@ -50,8 +50,9 @@ pub(crate) fn copied_metadata_plan(
             });
         }
     }
-    // 清理前回读普通文件本身可能改变 atime，仍要求 mtime 及其余原始属性。
-    let accessed = !matches!(purpose, MetadataUse::SourceCleanup) || entry.entry.kind() != EntryKind::File;
+    // 内容回读和读取链接原值都可能更新 atime，且链接只写 mtime。删源前仍复核 mtime。
+    let accessed = !matches!(purpose, MetadataUse::SourceCleanup)
+        || !matches!(entry.entry.kind(), EntryKind::File | EntryKind::Symlink);
     let staged = destination.staged_destination()?;
     let target = staged.copied_metadata_target();
     let ownership = entry.metadata().ownership_mode().value();
